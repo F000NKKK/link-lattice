@@ -184,6 +184,7 @@ mod tests {
         frame.as_mut().payload_mut().copy_from_slice(&[1, 2, 3]);
         assert_eq!(frame.as_ref().source(), MacAddress::new([1; 6]));
         assert_eq!(frame.as_ref().payload(), &[1, 2, 3]);
-        assert_eq!(frame.into_bytes().as_ptr(), ptr);
+        let bytes = frame.into_bytes();
+        assert_eq!(bytes.as_ptr(), ptr);
     }
 }
