@@ -329,9 +329,7 @@ fn decode_link(message: LinkMessage) -> Result<Link> {
             LinkAttribute::IfName(value) => name = Some(value),
             LinkAttribute::Mtu(value) => mtu = Some(value),
             LinkAttribute::Address(bytes) => {
-                mac = Some(MacAddress::new(
-                    <[u8; 6]>::try_from(bytes).map_err(|_| malformed())?,
-                ));
+                mac = Some(MacAddress::from_slice(&bytes).ok_or_else(malformed)?);
             }
             _ => {}
         }

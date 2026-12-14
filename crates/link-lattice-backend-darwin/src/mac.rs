@@ -38,6 +38,25 @@ fn control_socket() -> io::Result<OwnedFd> {
     Ok(socket)
 }
 
+/// Decodes a variable-length Darwin AF_LINK sockaddr without requiring
+/// a full fixed-size sockaddr_dl or reading beyond its declared length.
+/// The caller may pass a longer, padded buffer; padding is ignored.
+pub fn mac_from_sockaddr_dl(bytes: &[u8]) -> Option<MacAddress> {
+    const HEADER: usize = 8;
+    let length = usize::from(*bytes.first()?);
+    let bytes = bytes.get(..length)?;
+    if bytes.len() < HEADER || i32::from(bytes[1]) != libc::AF_LINK || bytes[6] != 6 {
+        return None;
+    }
+    let start = HEADER + usize::from(bytes[5]);
+    let end = start + 6;
+    let selector_end = end + usize::from(bytes[7]);
+    if selector_end > bytes.len() {
+        return None;
+    }
+    MacAddress::from_slice(bytes.get(start..end)?)
+}
+
 fn decode(address: libc::sockaddr) -> io::Result<MacAddress> {
     if address.sa_len != 6 || i32::from(address.sa_family) != libc::AF_LINK {
         return Err(io::Error::new(
@@ -103,6 +122,31 @@ pub fn set_mac_address(name: &str, mac: MacAddress) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variable_length_link_addresses_respect_declared_bounds() {
+        let mut bytes = vec![0; 24];
+        bytes[0] = 20;
+        bytes[1] = libc::AF_LINK as u8;
+        bytes[5] = 6;
+        bytes[6] = 6;
+        bytes[8..14].copy_from_slice(b"feth42");
+        bytes[14..20].copy_from_slice(&[2, 0x80, 0xff, 0, 0, 1]);
+        assert_eq!(
+            mac_from_sockaddr_dl(&bytes),
+            Some(MacAddress::new([2, 0x80, 0xff, 0, 0, 1]))
+        );
+        assert_eq!(mac_from_sockaddr_dl(&bytes[..19]), None);
+        bytes[0] = 19;
+        assert_eq!(mac_from_sockaddr_dl(&bytes), None);
+        bytes[0] = 20;
+        bytes[7] = 1;
+        assert_eq!(mac_from_sockaddr_dl(&bytes), None);
+        bytes[7] = 0;
+        bytes[6] = 0;
+        assert_eq!(mac_from_sockaddr_dl(&bytes), None);
+        assert_eq!(mac_from_sockaddr_dl(&[]), None);
+    }
 
     #[test]
     fn address_encoding_preserves_all_octets() {

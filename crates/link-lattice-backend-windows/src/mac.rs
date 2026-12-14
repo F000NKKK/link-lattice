@@ -59,14 +59,19 @@ fn row(luid: u64) -> io::Result<MIB_IF_ROW2> {
     Ok(row)
 }
 
+/// Decodes the address and reported length from an IP Helper interface or
+/// neighbor row. The fixed-capacity native array may contain padding.
+pub fn mac_from_physical_address(bytes: &[u8], len: u32) -> Option<MacAddress> {
+    MacAddress::from_slice(bytes.get(..usize::try_from(len).ok()?)?)
+}
+
 fn decode(bytes: &[u8], len: u32) -> io::Result<MacAddress> {
-    if len != 6 || bytes.len() < 6 {
-        return Err(io::Error::new(
+    mac_from_physical_address(bytes, len).ok_or_else(|| {
+        io::Error::new(
             io::ErrorKind::Unsupported,
             "interface has no six-byte physical address",
-        ));
-    }
-    Ok(MacAddress::new(bytes[..6].try_into().expect("checked length")))
+        )
+    })
 }
 
 fn configured_address(mac: MacAddress) -> io::Result<Vec<u16>> {
@@ -311,6 +316,12 @@ mod tests {
         assert!(configured_address(MacAddress::new([0xff; 6])).is_err());
         assert_eq!(decode(&mac.octets(), 6).unwrap(), mac);
         assert!(decode(&[0; 32], 0).is_err());
+        assert_eq!(mac_from_physical_address(&[0; 5], 6), None);
+        assert_eq!(mac_from_physical_address(&[0; 32], 8), None);
+        assert_eq!(
+            mac_from_physical_address(&[0; 32], 6),
+            Some(MacAddress::new([0; 6]))
+        );
     }
 
     #[test]

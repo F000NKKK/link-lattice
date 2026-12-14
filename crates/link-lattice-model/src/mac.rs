@@ -13,6 +13,12 @@ impl MacAddress {
         Self(octets)
     }
 
+    /// Decodes exactly six octets; other link-address lengths are not MACs.
+    /// No allocation and no mutation-policy validation are performed.
+    pub fn from_slice(octets: &[u8]) -> Option<Self> {
+        octets.try_into().ok().map(Self::new)
+    }
+
     /// Whether this value can be used as a nonzero unicast interface address.
     /// Drivers may impose additional restrictions.
     pub const fn is_interface_address(&self) -> bool {
@@ -58,6 +64,21 @@ mod tests {
     fn displays_in_colon_hex() {
         let mac = MacAddress::new([0x02, 0x42, 0xab, 0xcd, 0xef, 0x01]);
         assert_eq!(mac.to_string(), "02:42:ab:cd:ef:01");
+    }
+
+    #[test]
+    fn exact_slice_decoding_accepts_observed_addresses() {
+        for len in [0, 1, 5, 7, 8, 20] {
+            assert_eq!(MacAddress::from_slice(&[0; 20][..len]), None);
+        }
+        assert_eq!(
+            MacAddress::from_slice(&[0; 6]),
+            Some(MacAddress::new([0; 6]))
+        );
+        assert_eq!(
+            MacAddress::from_slice(&[0xff; 6]),
+            Some(MacAddress::new([0xff; 6]))
+        );
     }
 
     #[test]

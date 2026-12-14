@@ -5,4 +5,4 @@
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{mac_address, set_mac_address};
+pub use mac::{mac_address, mac_from_sockaddr_dl, set_mac_address};
