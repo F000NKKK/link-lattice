@@ -1,7 +1,49 @@
-# Link Lattice
+<div align="center">
+
+<a id="top"></a>
+
+# 🔗 Link Lattice
+
+### Typed Ethernet frames and native link-layer contracts
+
+[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
+[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)](Cargo.toml)
+
+🇺🇸 **English** | 🇷🇺 [Русский](README.ru.md)
+
+[Architecture](ARCHITECTURE.md) • [Source](crates/) • [Development](#-development)
+
+</div>
+
+---
+
+## 📖 Overview
 
 Typed link-layer protocols and replaceable frame I/O backends.
 
-Initial implementation: canonical MAC model and Ethernet II borrowed, mutable and owned frame views. The pure model and Ethernet codec have no external dependencies. Linux, Darwin and Windows expose native MAC observation and driver-supported mutation for existing interfaces. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation is pending. VLAN, ARP and native frame I/O remain planned.
+| Capability | Current scope |
+|---|---|
+| MAC addresses | Canonical typed model |
+| Ethernet II | Borrowed, mutable and owned frame views |
+| VLAN / QinQ | Borrowed stacked-tag traversal |
+| Native MAC management | Linux, Darwin and Windows providers |
 
-[Architecture](ARCHITECTURE.md) · [Русский](README.ru.md)
+The portable model and Ethernet codec have no external dependencies. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; ARP and native frame I/O remain planned.
+
+## 🧩 Architecture
+
+Model and Ethernet codec are independent of platform-specific providers. The facade composes these layers without requiring an executor.
+
+## 🎓 Usage
+
+Use `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` to validate a frame, then `encapsulated()` to inspect inner EtherType, VLAN tags and the borrowed payload.
+
+## 🛠️ Development
+
+```sh
+cargo check --workspace
+cargo test --workspace
+```
+
+See the architecture and repository CI for the supported feature matrix.
