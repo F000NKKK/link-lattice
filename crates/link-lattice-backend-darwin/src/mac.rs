@@ -85,6 +85,12 @@ pub fn mac_address(name: &str) -> io::Result<MacAddress> {
 /// preserved. Does not change administrative state or any peer interface.
 pub fn set_mac_address(name: &str, mac: MacAddress) -> io::Result<()> {
     let mut req = request(name)?;
+    if !mac.is_interface_address() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "MAC must be nonzero unicast",
+        ));
+    }
     let socket = control_socket()?;
     req.ifr_ifru.ifru_addr = encode(mac);
     // SAFETY: the descriptor and named ifreq remain live during the ioctl.
@@ -129,6 +135,28 @@ mod tests {
                 io::ErrorKind::InvalidInput
             );
         }
+    }
+
+    #[test]
+    #[ignore = "requires explicitly provisioned disposable feth endpoints and privileges"]
+    fn real_mac_round_trip() {
+        let name = std::env::var("LATTICE_TEST_MAC_INTERFACE")
+            .expect("disposable interface name required");
+        let peer = std::env::var("LATTICE_TEST_MAC_PEER")
+            .expect("disposable peer interface name required");
+        assert_ne!(name, peer);
+        let before = mac_address(&name).unwrap();
+        let peer_before = mac_address(&peer).unwrap();
+        let mut octets = [2, 0x4c, 0x41, 0x54, 0, 1];
+        if before.octets() == octets || peer_before.octets() == octets {
+            octets[5] = 2;
+        }
+        let target = MacAddress::new(octets);
+        set_mac_address(&name, target).unwrap();
+        assert_eq!(mac_address(&name).unwrap(), target);
+        assert_eq!(mac_address(&peer).unwrap(), peer_before);
+        set_mac_address(&name, before).unwrap();
+        assert_eq!(mac_address(&name).unwrap(), before);
     }
 
     #[test]

@@ -13,6 +13,18 @@ impl MacAddress {
         Self(octets)
     }
 
+    /// Whether this value can be used as a nonzero unicast interface address.
+    /// Drivers may impose additional restrictions.
+    pub const fn is_interface_address(&self) -> bool {
+        self.0[0] & 1 == 0
+            && (self.0[0] != 0
+                || self.0[1] != 0
+                || self.0[2] != 0
+                || self.0[3] != 0
+                || self.0[4] != 0
+                || self.0[5] != 0)
+    }
+
     /// Returns the six octets in transmission order.
     pub const fn octets(&self) -> [u8; 6] {
         self.0
@@ -46,6 +58,15 @@ mod tests {
     fn displays_in_colon_hex() {
         let mac = MacAddress::new([0x02, 0x42, 0xab, 0xcd, 0xef, 0x01]);
         assert_eq!(mac.to_string(), "02:42:ab:cd:ef:01");
+    }
+
+    #[test]
+    fn interface_addresses_are_nonzero_unicast() {
+        assert!(MacAddress::new([2, 0, 0, 0, 0, 0]).is_interface_address());
+        assert!(MacAddress::new([0, 0, 0, 0, 0, 1]).is_interface_address());
+        assert!(!MacAddress::new([0; 6]).is_interface_address());
+        assert!(!MacAddress::new([0xff; 6]).is_interface_address());
+        assert!(!MacAddress::new([1, 0, 0, 0, 0, 1]).is_interface_address());
     }
 
     #[test]

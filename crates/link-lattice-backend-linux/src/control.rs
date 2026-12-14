@@ -107,12 +107,18 @@ impl RouteSocket {
     pub fn get_link(&mut self, query: LinkQuery<'_>) -> Result<Link> {
         match query {
             LinkQuery::Index(0) => {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "zero interface index"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "zero interface index",
+                ));
             }
             LinkQuery::Name(name)
                 if name.is_empty() || name.len() >= libc::IFNAMSIZ || name.as_bytes().contains(&0) =>
             {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid interface name"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid interface name",
+                ));
             }
             _ => {}
         }
@@ -127,6 +133,14 @@ impl RouteSocket {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "zero interface index",
+            ));
+        }
+        if let LinkChange::Mac(mac) = change
+            && !mac.is_interface_address()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "MAC must be nonzero unicast",
             ));
         }
         let sequence = self.next_sequence();
@@ -520,7 +534,10 @@ mod tests {
         assert!(!decode_datagram(&first, 2, &mut reply).unwrap());
         assert!(decode_datagram(&ack(2, 0, &[]), 2, &mut reply).unwrap());
         let link = reply.link.unwrap();
-        assert_eq!((link.index, link.mtu, link.mac), (8, 9000, Some(MacAddress::new(address))));
+        assert_eq!(
+            (link.index, link.mtu, link.mac),
+            (8, 9000, Some(MacAddress::new(address)))
+        );
         assert_eq!(link.flags & IFF_UP, 0);
     }
 
@@ -687,6 +704,29 @@ mod tests {
         assert_eq!(socket.next_sequence(), 2);
     }
 
+    #[test]
+    #[ignore = "requires an explicitly provisioned disposable Ethernet link and CAP_NET_ADMIN"]
+    fn real_mac_round_trip() {
+        let name = std::env::var("LATTICE_TEST_MAC_INTERFACE")
+            .expect("disposable interface name required");
+        let mut socket = RouteSocket::open().unwrap();
+        let link = socket.get_link(LinkQuery::Name(&name)).unwrap();
+        let before = socket.mac_address(link.index).unwrap();
+        let mut octets = [2, 0x4c, 0x41, 0x54, 0, 1];
+        if before.octets() == octets {
+            octets[5] = 2;
+        }
+        let target = MacAddress::new(octets);
+        socket.set_mac_address(link.index, target).unwrap();
+        assert_eq!(socket.mac_address(link.index).unwrap(), target);
+        socket.set_mac_address(link.index, before).unwrap();
+        assert_eq!(socket.mac_address(link.index).unwrap(), before);
+        assert_eq!(
+            socket.get_link(LinkQuery::Index(link.index)).unwrap().name,
+            name
+        );
+    }
+
     // The tests below talk to the running kernel. They only read (no
     // privilege, no change to the host) and rely on the loopback interface
     // every network namespace has.
@@ -728,7 +768,10 @@ mod tests {
             .set_link(i32::MAX as u32, LinkChange::AdminUp(false))
             .unwrap_err();
         assert!(
-            matches!(error.raw_os_error(), Some(libc::ENODEV | libc::EPERM | libc::EACCES)),
+            matches!(
+                error.raw_os_error(),
+                Some(libc::ENODEV | libc::EPERM | libc::EACCES)
+            ),
             "{error:?}"
         );
         assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");

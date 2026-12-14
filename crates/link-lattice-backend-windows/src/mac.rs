@@ -70,9 +70,7 @@ fn decode(bytes: &[u8], len: u32) -> io::Result<MacAddress> {
 }
 
 fn configured_address(mac: MacAddress) -> io::Result<Vec<u16>> {
-    let bytes = mac.octets();
-    // Reject multicast, broadcast and the all-zero address for mutation.
-    if bytes[0] & 1 != 0 || bytes == [0; 6] {
+    if !mac.is_interface_address() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "MAC must be nonzero unicast",
@@ -235,7 +233,14 @@ pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Re
     let guid = row.InterfaceGuid;
     let (devices, data, key) = find_device(&guid, KEY_READ)?;
     require_address_property(&key)?;
-    let mut params = SP_PROPCHANGE_PARAMS {
+    let expected_value = expected.to_string().replace(':', "");
+    if !registry_string(&key, "NetworkAddress")?.eq_ignore_ascii_case(&expected_value) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "requested MAC is not staged for this adapter",
+        ));
+    }
+    let params = SP_PROPCHANGE_PARAMS {
         ClassInstallHeader: SP_CLASSINSTALL_HEADER {
             cbSize: mem::size_of::<SP_CLASSINSTALL_HEADER>() as u32,
             InstallFunction: DIF_PROPERTYCHANGE,
@@ -249,7 +254,7 @@ pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Re
         SetupDiSetClassInstallParamsW(
             devices.0,
             &data,
-            &mut params.ClassInstallHeader,
+            ptr::from_ref(&params).cast::<SP_CLASSINSTALL_HEADER>(),
             mem::size_of::<SP_PROPCHANGE_PARAMS>() as u32,
         )
     } == 0
@@ -306,6 +311,32 @@ mod tests {
         assert!(configured_address(MacAddress::new([0xff; 6])).is_err());
         assert_eq!(decode(&mac.octets(), 6).unwrap(), mac);
         assert!(decode(&[0; 32], 0).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly provisioned disposable Ethernet adapter and admin rights"]
+    fn real_mac_round_trip() {
+        let luid: u64 = std::env::var("LATTICE_TEST_MAC_LUID")
+            .expect("disposable adapter LUID required")
+            .parse()
+            .expect("decimal LUID required");
+        let before = mac_address(luid).unwrap();
+        let mut octets = [2, 0x4c, 0x41, 0x54, 0, 1];
+        if before.octets() == octets {
+            octets[5] = 2;
+        }
+        let target = MacAddress::new(octets);
+        let guid = row(luid).unwrap().InterfaceGuid;
+        configure_mac_address(luid, target).unwrap();
+        restart_and_verify_mac_address(luid, target).unwrap();
+        let mut current = NET_LUID_LH { Value: 0 };
+        // SAFETY: the stable adapter GUID and writable result remain live.
+        status(unsafe { ConvertInterfaceGuidToLuid(&guid, &mut current) }).unwrap();
+        // SAFETY: successful conversion initialized Value.
+        let current = unsafe { current.Value };
+        assert_eq!(mac_address(current).unwrap(), target);
+        configure_mac_address(current, before).unwrap();
+        restart_and_verify_mac_address(current, before).unwrap();
     }
 
     #[test]

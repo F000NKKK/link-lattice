@@ -171,3 +171,9 @@ by LUID via IP Helper. Persistent mutation is available only when the driver
 advertises NetworkAddress; SetupAPI restart is a separate explicit operation
 with GUID-based identity and effective-address verification. A failure after
 staging does not silently undo or claim success. No runtime or shell fallback.
+
+Native MAC regression tests live in Link. Linux and Darwin CI create and
+remove disposable Ethernet interfaces; the Windows privileged test requires
+an explicitly provisioned disposable adapter LUID with NetworkAddress support
+and is not run against a hosted runner's management interface. Its test may
+leave a persistent override on failure, so the fixture must be disposable.
