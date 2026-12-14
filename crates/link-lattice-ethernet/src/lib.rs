@@ -18,6 +18,15 @@ impl EtherType {
     pub const ARP: Self = Self(0x0806);
     /// IPv6 payload.
     pub const IPV6: Self = Self(0x86dd);
+    /// IEEE 802.1Q customer VLAN tag.
+    pub const VLAN: Self = Self(0x8100);
+    /// IEEE 802.1ad service VLAN tag.
+    pub const SERVICE_VLAN: Self = Self(0x88a8);
+
+    /// Whether this type introduces a supported VLAN tag.
+    pub const fn is_vlan(self) -> bool {
+        matches!(self.0, 0x8100 | 0x88a8)
+    }
 
     /// Accepts only Ethernet II type values.
     pub const fn new(value: u16) -> Option<Self> {
@@ -86,9 +95,94 @@ impl<'a> EthernetFrameRef<'a> {
         EtherType(u16::from_be_bytes([self.bytes[12], self.bytes[13]]))
     }
 
+    /// Decodes stacked IEEE 802.1Q/802.1ad tags without copying.
+    /// The original outer type and payload methods retain their semantics.
+    pub fn encapsulated(&self) -> Result<EncapsulatedRef<'a>, FrameError> {
+        let mut kind = self.ether_type();
+        let mut payload = self.payload();
+        let original = payload;
+        while kind.is_vlan() {
+            let tag = payload.get(..4).ok_or(FrameError::Truncated)?;
+            kind = EtherType::new(u16::from_be_bytes([tag[2], tag[3]]))
+                .ok_or(FrameError::NotEthernetIi)?;
+            payload = &payload[4..];
+        }
+        let tag_bytes = &original[..original.len() - payload.len()];
+        Ok(EncapsulatedRef {
+            outer_type: self.ether_type(),
+            inner_type: kind,
+            tag_bytes,
+            payload,
+        })
+    }
+
     /// Borrows the payload without allocating.
     pub fn payload(&self) -> &'a [u8] {
         &self.bytes[HEADER_LEN..]
+    }
+}
+
+/// A VLAN tag's protocol identifier and tag control information.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VlanTag {
+    kind: EtherType,
+    control: u16,
+}
+
+impl VlanTag {
+    /// Tag protocol identifier (TPID).
+    pub const fn ether_type(self) -> EtherType {
+        self.kind
+    }
+
+    /// Priority code point (PCP).
+    pub const fn priority(self) -> u8 {
+        (self.control >> 13) as u8
+    }
+
+    /// Drop eligible indicator (DEI).
+    pub const fn drop_eligible(self) -> bool {
+        self.control & 0x1000 != 0
+    }
+
+    /// Twelve-bit VLAN identifier (VID), including reserved wire values.
+    pub const fn id(self) -> u16 {
+        self.control & 0x0fff
+    }
+}
+
+/// Validated encapsulated payload and borrowed VLAN tag bytes.
+/// Tag semantics and FCS are not validated.
+#[derive(Debug, Clone, Copy)]
+pub struct EncapsulatedRef<'a> {
+    outer_type: EtherType,
+    inner_type: EtherType,
+    tag_bytes: &'a [u8],
+    payload: &'a [u8],
+}
+
+impl<'a> EncapsulatedRef<'a> {
+    /// EtherType following the final VLAN tag, or the outer type if untagged.
+    pub fn ether_type(&self) -> EtherType {
+        self.inner_type
+    }
+
+    /// Original payload after all VLAN tags, possibly including padding.
+    pub fn payload(&self) -> &'a [u8] {
+        self.payload
+    }
+
+    /// VLAN tags in outer-to-inner order, with no intermediate collection.
+    pub fn tags(&self) -> impl ExactSizeIterator<Item = VlanTag> + 'a {
+        let mut kind = self.outer_type;
+        self.tag_bytes.chunks_exact(4).map(move |bytes| {
+            let tag = VlanTag {
+                kind,
+                control: u16::from_be_bytes([bytes[0], bytes[1]]),
+            };
+            kind = EtherType(u16::from_be_bytes([bytes[2], bytes[3]]));
+            tag
+        })
     }
 }
 
@@ -172,6 +266,50 @@ mod tests {
             EthernetFrameRef::parse(&[0; 14]),
             Err(FrameError::NotEthernetIi)
         ));
+    }
+
+    #[test]
+    fn stacked_tags_borrow_the_original_payload() {
+        let mut bytes = [0; 25];
+        bytes[12..14].copy_from_slice(&0x88a8u16.to_be_bytes());
+        bytes[14..16].copy_from_slice(&0xb064u16.to_be_bytes());
+        bytes[16..18].copy_from_slice(&0x8100u16.to_be_bytes());
+        bytes[18..20].copy_from_slice(&200u16.to_be_bytes());
+        bytes[20..22].copy_from_slice(&0x86ddu16.to_be_bytes());
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        let inner = frame.encapsulated().unwrap();
+        assert_eq!(frame.ether_type(), EtherType::SERVICE_VLAN);
+        assert_eq!(inner.ether_type(), EtherType::IPV6);
+        assert_eq!(inner.payload().as_ptr(), bytes[22..].as_ptr());
+        let mut tags = inner.tags();
+        assert_eq!(tags.len(), 2);
+        let outer = tags.next().unwrap();
+        assert_eq!(outer.ether_type(), EtherType::SERVICE_VLAN);
+        assert_eq!(outer.priority(), 5);
+        assert!(outer.drop_eligible());
+        assert_eq!(outer.id(), 100);
+        let inner = tags.next().unwrap();
+        assert_eq!(inner.ether_type(), EtherType::VLAN);
+        assert_eq!(inner.id(), 200);
+        assert!(tags.next().is_none());
+    }
+
+    #[test]
+    fn rejects_incomplete_and_length_coded_vlan_encapsulation() {
+        let mut bytes = [0; 18];
+        bytes[12..14].copy_from_slice(&0x8100u16.to_be_bytes());
+        let frame = EthernetFrameRef::parse(&bytes[..17]).unwrap();
+        assert!(matches!(frame.encapsulated(), Err(FrameError::Truncated)));
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        assert!(matches!(
+            frame.encapsulated(),
+            Err(FrameError::NotEthernetIi)
+        ));
+        bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        let inner = frame.encapsulated().unwrap();
+        assert_eq!(inner.tags().len(), 0);
+        assert_eq!(inner.payload().as_ptr(), bytes[14..].as_ptr());
     }
 
     #[test]
