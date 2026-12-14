@@ -1,0 +1,141 @@
+use link_lattice_model::MacAddress;
+use std::{
+    io, mem,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+};
+
+const SIOCGIFLLADDR: libc::c_ulong = 0xc020_699e;
+const SIOCSIFLLADDR: libc::c_ulong = 0x8020_693c;
+
+fn request(name: &str) -> io::Result<libc::ifreq> {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() >= libc::IFNAMSIZ || bytes.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid interface name",
+        ));
+    }
+    // SAFETY: ifreq is a C structure with a zero-initializable union.
+    let mut req: libc::ifreq = unsafe { mem::zeroed() };
+    for (dst, src) in req.ifr_name.iter_mut().zip(bytes) {
+        *dst = *src as libc::c_char;
+    }
+    Ok(req)
+}
+
+fn control_socket() -> io::Result<OwnedFd> {
+    // SAFETY: no pointer arguments; success returns a new descriptor.
+    let raw = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
+    if raw < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the descriptor is fresh and uniquely owned.
+    let socket = unsafe { OwnedFd::from_raw_fd(raw) };
+    // SAFETY: fcntl operates on the live descriptor.
+    if unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(socket)
+}
+
+fn decode(address: libc::sockaddr) -> io::Result<MacAddress> {
+    if address.sa_len != 6 || i32::from(address.sa_family) != libc::AF_LINK {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a six-byte link address",
+        ));
+    }
+    let mut bytes = [0; 6];
+    for (dst, src) in bytes.iter_mut().zip(address.sa_data) {
+        *dst = src as u8;
+    }
+    Ok(MacAddress::new(bytes))
+}
+
+fn encode(mac: MacAddress) -> libc::sockaddr {
+    let mut address = libc::sockaddr {
+        sa_len: 6,
+        sa_family: libc::AF_LINK as libc::sa_family_t,
+        sa_data: [0; 14],
+    };
+    for (dst, src) in address.sa_data.iter_mut().zip(mac.octets()) {
+        *dst = src as libc::c_char;
+    }
+    address
+}
+
+/// Reads the six-byte address of an existing named interface.
+///
+/// Uses XNU's private-header SIOCGIFLLADDR; unsupported kernels and other
+/// OS errors are returned without fallback. Does not create an interface.
+pub fn mac_address(name: &str) -> io::Result<MacAddress> {
+    let mut req = request(name)?;
+    let socket = control_socket()?;
+    // SAFETY: the descriptor is live and req is a writable named ifreq.
+    if unsafe { libc::ioctl(socket.as_raw_fd(), SIOCGIFLLADDR, &mut req) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful ioctl initialized the address member.
+    decode(unsafe { req.ifr_ifru.ifru_addr })
+}
+
+/// Sets the six-byte address of an existing named Ethernet interface.
+///
+/// The OS decides whether the interface permits mutation; errors are
+/// preserved. Does not change administrative state or any peer interface.
+pub fn set_mac_address(name: &str, mac: MacAddress) -> io::Result<()> {
+    let mut req = request(name)?;
+    let socket = control_socket()?;
+    req.ifr_ifru.ifru_addr = encode(mac);
+    // SAFETY: the descriptor and named ifreq remain live during the ioctl.
+    if unsafe { libc::ioctl(socket.as_raw_fd(), SIOCSIFLLADDR, &req) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn address_encoding_preserves_all_octets() {
+        let mac = MacAddress::new([2, 0x80, 0xff, 0, 0x42, 0x99]);
+        assert_eq!(decode(encode(mac)).unwrap(), mac);
+    }
+
+    #[test]
+    fn rejects_wrong_length_or_family() {
+        let mac = MacAddress::new([2, 0, 0, 0, 0, 1]);
+        let mut address = encode(mac);
+        address.sa_len = 5;
+        assert!(decode(address).is_err());
+        let mut address = encode(mac);
+        address.sa_family = libc::AF_INET as libc::sa_family_t;
+        assert!(decode(address).is_err());
+    }
+
+    #[test]
+    fn validates_names_before_opening_a_socket() {
+        for name in ["", "feth\0x", "1234567890123456"] {
+            assert_eq!(
+                mac_address(name).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert_eq!(
+                set_mac_address(name, MacAddress::new([2; 6]))
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+    }
+
+    #[test]
+    fn ioctl_layout_matches_darwin_ifreq() {
+        let size = (mem::size_of::<libc::ifreq>() as libc::c_ulong) << 16;
+        let group = (b'i' as libc::c_ulong) << 8;
+        assert_eq!(SIOCGIFLLADDR, 0xc000_0000 | size | group | 158);
+        assert_eq!(SIOCSIFLLADDR, 0x8000_0000 | size | group | 60);
+    }
+}

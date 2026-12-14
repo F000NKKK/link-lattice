@@ -19,6 +19,18 @@ impl MacAddress {
     }
 }
 
+impl From<[u8; 6]> for MacAddress {
+    fn from(octets: [u8; 6]) -> Self {
+        Self::new(octets)
+    }
+}
+
+impl From<MacAddress> for [u8; 6] {
+    fn from(mac: MacAddress) -> Self {
+        mac.octets()
+    }
+}
+
 impl fmt::Display for MacAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [a, b, c, d, e, g] = self.0;
@@ -41,5 +53,6 @@ mod tests {
         let octets = [0xff; 6];
         let mac = MacAddress::new(octets);
         assert_eq!(mac.octets(), octets);
+        assert_eq!(<[u8; 6]>::from(MacAddress::from(octets)), octets);
     }
 }

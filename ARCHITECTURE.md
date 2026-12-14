@@ -154,3 +154,11 @@ published crate versions remain available for users pinned to older releases.
 This policy supersedes the earlier compatibility-re-export plan. The
 net-lattice-ip notice identifies a crate scheduled for retirement, not a
 promise of a permanent shim.
+
+## Native MAC ownership
+
+`link-lattice-backend-darwin` owns the native MAC address ioctl implementation
+and its ABI/input validation. Callers such as Tunnel Lattice own interface
+lifetime, identity checks and transaction policy. MAC mutation affects only
+the named interface. The private getter still requires privileged macOS
+validation before release. No async runtime or shell fallback is introduced.
