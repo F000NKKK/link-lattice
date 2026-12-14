@@ -1,0 +1,318 @@
+use link_lattice_model::MacAddress;
+use std::{io, mem, ptr};
+use windows_sys::{
+    Win32::{
+        Devices::DeviceAndDriverInstallation::*,
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, INVALID_HANDLE_VALUE},
+        NetworkManagement::{
+            IpHelper::{ConvertInterfaceGuidToLuid, GetIfEntry2, MIB_IF_ROW2},
+            Ndis::NET_LUID_LH,
+        },
+        System::Registry::*,
+    },
+    core::GUID,
+};
+
+const NETWORK_CLASS: GUID = GUID {
+    data1: 0x4d36e972,
+    data2: 0xe325,
+    data3: 0x11ce,
+    data4: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18],
+};
+
+fn status(code: u32) -> io::Result<()> {
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(code as i32))
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+fn guid_string(guid: &GUID) -> String {
+    let [a, b, c, d, e, f, g, h] = guid.data4;
+    format!(
+        "{{{:08x}-{:04x}-{:04x}-{a:02x}{b:02x}-{c:02x}{d:02x}{e:02x}{f:02x}{g:02x}{h:02x}}}",
+        guid.data1, guid.data2, guid.data3,
+    )
+}
+
+fn row(luid: u64) -> io::Result<MIB_IF_ROW2> {
+    if luid == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "zero interface LUID",
+        ));
+    }
+    // SAFETY: MIB_IF_ROW2 consists of zero-initializable fields.
+    let mut row: MIB_IF_ROW2 = unsafe { mem::zeroed() };
+    row.InterfaceLuid = NET_LUID_LH { Value: luid };
+    // SAFETY: row is writable and its LUID identifies the adapter.
+    status(unsafe { GetIfEntry2(&mut row) })?;
+    // SAFETY: successful GetIfEntry2 initialized InterfaceLuid.
+    if unsafe { row.InterfaceLuid.Value } != luid {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    Ok(row)
+}
+
+fn decode(bytes: &[u8], len: u32) -> io::Result<MacAddress> {
+    if len != 6 || bytes.len() < 6 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "interface has no six-byte physical address",
+        ));
+    }
+    Ok(MacAddress::new(bytes[..6].try_into().expect("checked length")))
+}
+
+fn configured_address(mac: MacAddress) -> io::Result<Vec<u16>> {
+    let bytes = mac.octets();
+    // Reject multicast, broadcast and the all-zero address for mutation.
+    if bytes[0] & 1 != 0 || bytes == [0; 6] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "MAC must be nonzero unicast",
+        ));
+    }
+    Ok(wide(&mac.to_string().replace(':', "")))
+}
+
+/// Reads the effective six-byte physical address using IP Helper and LUID.
+pub fn mac_address(luid: u64) -> io::Result<MacAddress> {
+    let row = row(luid)?;
+    decode(&row.PhysicalAddress, row.PhysicalAddressLength)
+}
+
+struct Devices(HDEVINFO);
+
+impl Drop for Devices {
+    fn drop(&mut self) {
+        // SAFETY: this object owns the valid device information set.
+        unsafe { SetupDiDestroyDeviceInfoList(self.0) };
+    }
+}
+
+struct Key(HKEY);
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        // SAFETY: this object owns the valid registry key.
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+fn registry_string(key: &Key, name: &str) -> io::Result<String> {
+    let name = wide(name);
+    let mut buffer = [0u16; 128];
+    let mut size = mem::size_of_val(&buffer) as u32;
+    // SAFETY: the key, UTF-16 name, output buffer and size pointer are valid.
+    status(unsafe {
+        RegGetValueW(
+            key.0,
+            ptr::null(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    })?;
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    String::from_utf16(&buffer[..end]).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn find_device(guid: &GUID, access: u32) -> io::Result<(Devices, SP_DEVINFO_DATA, Key)> {
+    let wanted = guid_string(guid);
+    // SAFETY: the class GUID is valid, optional arguments are null.
+    let raw = unsafe {
+        SetupDiGetClassDevsW(&NETWORK_CLASS, ptr::null(), ptr::null_mut(), DIGCF_PRESENT)
+    };
+    if raw == INVALID_HANDLE_VALUE as HDEVINFO {
+        return Err(io::Error::last_os_error());
+    }
+    let devices = Devices(raw);
+    for index in 0..u32::MAX {
+        // SAFETY: structure is zero-initializable; cbSize is set below.
+        let mut data: SP_DEVINFO_DATA = unsafe { mem::zeroed() };
+        data.cbSize = mem::size_of::<SP_DEVINFO_DATA>() as u32;
+        // SAFETY: devices owns a live set and data is writable.
+        if unsafe { SetupDiEnumDeviceInfo(devices.0, index, &mut data) } == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(ERROR_NO_MORE_ITEMS as i32) {
+                break;
+            }
+            return Err(error);
+        }
+        // Open read-only first; do not require write access on unrelated adapters.
+        // SAFETY: data was returned from this live set.
+        let raw = unsafe {
+            SetupDiOpenDevRegKey(devices.0, &data, DICS_FLAG_GLOBAL, 0, DIREG_DRV, KEY_READ)
+        };
+        if raw == INVALID_HANDLE_VALUE {
+            continue;
+        }
+        let key = Key(raw);
+        let id = match registry_string(&key, "NetCfgInstanceId") {
+            Ok(id) => id,
+            Err(error) if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => continue,
+            Err(error) => return Err(error),
+        };
+        if !id.eq_ignore_ascii_case(&wanted) {
+            continue;
+        }
+        if access == KEY_READ {
+            return Ok((devices, data, key));
+        }
+        // SAFETY: same selected device and valid set, with requested access.
+        let writable = unsafe {
+            SetupDiOpenDevRegKey(devices.0, &data, DICS_FLAG_GLOBAL, 0, DIREG_DRV, access)
+        };
+        if writable == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let writable = Key(writable);
+        if !registry_string(&writable, "NetCfgInstanceId")?.eq_ignore_ascii_case(&wanted) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        return Ok((devices, data, writable));
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
+fn require_address_property(key: &Key) -> io::Result<()> {
+    let path = wide("Ndi\\params\\NetworkAddress");
+    let mut raw = ptr::null_mut();
+    // SAFETY: live key, NUL-terminated subkey and writable output handle.
+    let code = unsafe { RegOpenKeyExW(key.0, path.as_ptr(), 0, KEY_READ, &mut raw) };
+    if code == ERROR_FILE_NOT_FOUND {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "driver does not advertise the NetworkAddress property",
+        ));
+    }
+    status(code)?;
+    drop(Key(raw));
+    Ok(())
+}
+
+/// Stages a persistent address in a driver's advertised NetworkAddress
+/// property. Does not restart the adapter or claim the new address is active.
+/// Requires write access to the selected device's driver key.
+pub fn configure_mac_address(luid: u64, mac: MacAddress) -> io::Result<()> {
+    let value = configured_address(mac)?;
+    let row = row(luid)?;
+    decode(&row.PhysicalAddress, row.PhysicalAddressLength)?;
+    let (_devices, _data, key) = find_device(&row.InterfaceGuid, KEY_READ | KEY_SET_VALUE)?;
+    require_address_property(&key)?;
+    let name = wide("NetworkAddress");
+    // SAFETY: key and UTF-16 buffers are valid; byte count includes the NUL.
+    status(unsafe {
+        RegSetValueExW(
+            key.0,
+            name.as_ptr(),
+            0,
+            REG_SZ,
+            value.as_ptr().cast(),
+            (value.len() * 2) as u32,
+        )
+    })
+}
+
+/// Explicitly restarts the identified adapter through SetupAPI and verifies
+/// its effective MAC. May temporarily disconnect traffic. The staged driver
+/// configuration is retained on error; callers can restage the original value.
+/// Drivers requiring a reboot, delayed re-enumeration or refusing the address
+/// return an error rather than a false success.
+pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Result<()> {
+    let row = row(luid)?;
+    let guid = row.InterfaceGuid;
+    let (devices, data, key) = find_device(&guid, KEY_READ)?;
+    require_address_property(&key)?;
+    let mut params = SP_PROPCHANGE_PARAMS {
+        ClassInstallHeader: SP_CLASSINSTALL_HEADER {
+            cbSize: mem::size_of::<SP_CLASSINSTALL_HEADER>() as u32,
+            InstallFunction: DIF_PROPERTYCHANGE,
+        },
+        StateChange: DICS_PROPCHANGE,
+        Scope: DICS_FLAG_GLOBAL,
+        HwProfile: 0,
+    };
+    // SAFETY: data belongs to devices; the params header and size match.
+    if unsafe {
+        SetupDiSetClassInstallParamsW(
+            devices.0,
+            &data,
+            &mut params.ClassInstallHeader,
+            mem::size_of::<SP_PROPCHANGE_PARAMS>() as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: class-install parameters were set on this device.
+    if unsafe { SetupDiCallClassInstaller(DIF_PROPERTYCHANGE, devices.0, &data) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: structure is zero-initializable and cbSize is set below.
+    let mut install: SP_DEVINSTALL_PARAMS_W = unsafe { mem::zeroed() };
+    install.cbSize = mem::size_of::<SP_DEVINSTALL_PARAMS_W>() as u32;
+    // SAFETY: device and output structure are valid.
+    if unsafe { SetupDiGetDeviceInstallParamsW(devices.0, &data, &mut install) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if install.Flags & (DI_NEEDRESTART | DI_NEEDREBOOT) != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "driver requires a system restart",
+        ));
+    }
+    let mut current = NET_LUID_LH { Value: 0 };
+    // SAFETY: GUID is stable across re-enumeration and current is writable.
+    status(unsafe { ConvertInterfaceGuidToLuid(&guid, &mut current) })?;
+    // SAFETY: successful conversion initialized Value.
+    if mac_address(unsafe { current.Value })? != expected {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "driver did not apply the requested address",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guid_format_matches_adapter_registry_identity() {
+        assert_eq!(
+            guid_string(&NETWORK_CLASS),
+            "{4d36e972-e325-11ce-bfc1-08002be10318}"
+        );
+    }
+
+    #[test]
+    fn address_encoding_is_exact_and_validates_unicast() {
+        let mac = MacAddress::new([2, 0x80, 0xff, 0, 0x42, 0x99]);
+        assert_eq!(configured_address(mac).unwrap(), wide("0280ff004299"));
+        assert!(configured_address(MacAddress::new([0; 6])).is_err());
+        assert!(configured_address(MacAddress::new([0xff; 6])).is_err());
+        assert_eq!(decode(&mac.octets(), 6).unwrap(), mac);
+        assert!(decode(&[0; 32], 0).is_err());
+    }
+
+    #[test]
+    fn zero_luid_is_rejected_without_an_os_call() {
+        assert_eq!(
+            mac_address(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+}

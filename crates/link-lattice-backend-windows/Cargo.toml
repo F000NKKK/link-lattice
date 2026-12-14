@@ -1,0 +1,19 @@
+[package]
+name = "link-lattice-backend-windows"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native Windows adapter MAC observation and driver configuration"
+
+[target.'cfg(windows)'.dependencies]
+link-lattice-model.workspace = true
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Registry",
+] }

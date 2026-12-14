@@ -162,3 +162,12 @@ and its ABI/input validation. Callers such as Tunnel Lattice own interface
 lifetime, identity checks and transaction policy. MAC mutation affects only
 the named interface. The private getter still requires privileged macOS
 validation before release. No async runtime or shell fallback is introduced.
+
+Linux uses a namespace-bound `RouteSocket` for rtnetlink link observation and
+mutation, preserving kernel ACK/NACK, sequence checking and native errno.
+The shared route primitive also exposes MTU/admin changes for consumers;
+policy and lifecycle remain outside Link. Windows reads the effective address
+by LUID via IP Helper. Persistent mutation is available only when the driver
+advertises NetworkAddress; SetupAPI restart is a separate explicit operation
+with GUID-based identity and effective-address verification. A failure after
+staging does not silently undo or claim success. No runtime or shell fallback.

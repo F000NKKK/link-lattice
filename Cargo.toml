@@ -11,3 +11,6 @@ repository = "https://github.com/F000NKKK/link-lattice"
 [workspace.dependencies]
 link-lattice-model = { path = "crates/link-lattice-model", version = "0.1.0" }
 link-lattice-ethernet = { path = "crates/link-lattice-ethernet", version = "0.1.0" }
+link-lattice-backend-linux = { path = "crates/link-lattice-backend-linux", version = "0.1.0" }
+link-lattice-backend-darwin = { path = "crates/link-lattice-backend-darwin", version = "0.1.0" }
+link-lattice-backend-windows = { path = "crates/link-lattice-backend-windows", version = "0.1.0" }

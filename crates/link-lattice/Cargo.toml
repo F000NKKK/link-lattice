@@ -7,13 +7,22 @@ license.workspace = true
 repository.workspace = true
 description = "Typed link-layer networking for Lattice."
 
-# This library is platform-independent; these selectors compose with the SDK.
+# Protocol codecs stay portable; selectors opt into matching native backends.
 [features]
 default = []
-linux = []
-windows = []
-macos = []
+linux = ["dep:link-lattice-backend-linux"]
+windows = ["dep:link-lattice-backend-windows"]
+macos = ["dep:link-lattice-backend-darwin"]
 
 [dependencies]
 link-lattice-model.workspace = true
 link-lattice-ethernet.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+link-lattice-backend-linux = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+link-lattice-backend-darwin = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+link-lattice-backend-windows = { workspace = true, optional = true }
