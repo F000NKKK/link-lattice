@@ -7,6 +7,13 @@ license.workspace = true
 repository.workspace = true
 description = "Typed link-layer networking for Lattice."
 
+# This library is platform-independent; these selectors compose with the SDK.
+[features]
+default = []
+linux = []
+windows = []
+macos = []
+
 [dependencies]
 link-lattice-model.workspace = true
 link-lattice-ethernet.workspace = true
