@@ -177,3 +177,23 @@ remove disposable Ethernet interfaces; the Windows privileged test requires
 an explicitly provisioned disposable adapter LUID with NetworkAddress support
 and is not run against a hosted runner's management interface. Its test may
 leave a persistent override on failure, so the fixture must be disposable.
+
+## Executable Link workspace boundaries
+
+The six-crate Link workspace is checked by [scripts/check_architecture.py](scripts/check_architecture.py).
+Model has no dependencies, Ethernet depends only on Model, and the Linux,
+Darwin and Windows backends depend on Model and their own target-specific
+system bindings. The facade uses Model and Ethernet unconditionally and
+selects only the matching optional native provider. Default features are
+empty. The checker verifies declared edges, target predicates, dependency
+feature requests, default-feature policy and internal package identity;
+new crates or changed declarations require review. It does not prove
+transitive dependency identity or native behavior.
+
+The independent architecture CI job uses Rust 1.100, the workspace MSRV.
+Run from the root with Python 3 and Cargo:
+
+```sh
+python3 scripts/check_architecture.py --self-test
+python3 scripts/check_architecture.py
+```
