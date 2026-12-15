@@ -360,13 +360,17 @@ mod tests {
         bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
         let address = bytes.as_ptr();
         let mut frame = EthernetFrame::from_owner(bytes).unwrap();
-        frame.view_mut().unwrap().set_source(MacAddress::new([2; 6]));
+        frame
+            .view_mut()
+            .unwrap()
+            .set_source(MacAddress::new([2; 6]));
         let view = frame.view().unwrap();
         assert_eq!(view.destination_bytes().as_ptr(), address);
         assert_eq!(view.source_bytes(), &[2; 6]);
         assert_eq!(view.source_bytes().as_ptr(), address.wrapping_add(6));
         assert_eq!(view.payload().as_ptr(), address.wrapping_add(14));
-        assert_eq!(frame.into_owner().as_ptr(), address);
+        let owner = frame.into_owner();
+        assert_eq!(owner.as_ptr(), address);
 
         let invalid = vec![0; 13].into_boxed_slice();
         let address = invalid.as_ptr();
