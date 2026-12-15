@@ -80,14 +80,24 @@ impl<'a> EthernetFrameRef<'a> {
         Ok(Self { bytes })
     }
 
-    /// Destination hardware address.
-    pub fn destination(&self) -> MacAddress {
-        MacAddress::new(self.bytes[..6].try_into().expect("validated header"))
+    /// Destination hardware address, borrowed from the original frame.
+    pub fn destination_bytes(&self) -> &'a [u8; 6] {
+        self.bytes[..6].try_into().expect("validated header")
     }
 
-    /// Source hardware address.
+    /// Source hardware address, borrowed from the original frame.
+    pub fn source_bytes(&self) -> &'a [u8; 6] {
+        self.bytes[6..12].try_into().expect("validated header")
+    }
+
+    /// Destination hardware address as a canonical scalar value.
+    pub fn destination(&self) -> MacAddress {
+        MacAddress::new(*self.destination_bytes())
+    }
+
+    /// Source hardware address as a canonical scalar value.
     pub fn source(&self) -> MacAddress {
-        MacAddress::new(self.bytes[6..12].try_into().expect("validated header"))
+        MacAddress::new(*self.source_bytes())
     }
 
     /// Outer EtherType; VLAN encapsulation is decoded separately.
@@ -226,31 +236,58 @@ impl<'a> EthernetFrameMut<'a> {
     }
 }
 
-/// Owned frame; parsing transfers the allocation without copying it.
-pub struct EthernetFrame(Vec<u8>);
+/// Ethernet frame retaining its original storage owner.
+///
+/// The default owner is a vector for compatibility. A driver ring slot,
+/// Materia buffer, or other byte owner can instead be moved in directly.
+pub struct EthernetFrame<B = Vec<u8>>(B);
 
-impl EthernetFrame {
-    /// Validates and takes ownership, returning the original buffer on error.
-    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, (FrameError, Vec<u8>)> {
-        match EthernetFrameRef::parse(&bytes) {
-            Ok(_) => Ok(Self(bytes)),
-            Err(error) => Err((error, bytes)),
+impl<B: AsRef<[u8]>> EthernetFrame<B> {
+    /// Validates and takes ownership, returning the original owner on error.
+    pub fn from_owner(owner: B) -> Result<Self, (FrameError, B)> {
+        match EthernetFrameRef::parse(owner.as_ref()) {
+            Ok(_) => Ok(Self(owner)),
+            Err(error) => Err((error, owner)),
         }
     }
 
-    /// Borrows the validated frame.
+    /// Borrows the frame without copying; revalidates the supplied view.
+    pub fn view(&self) -> Result<EthernetFrameRef<'_>, FrameError> {
+        EthernetFrameRef::parse(self.0.as_ref())
+    }
+
+    /// Returns the original storage owner unchanged.
+    pub fn into_owner(self) -> B {
+        self.0
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> EthernetFrame<B> {
+    /// Mutably borrows the original frame after structural validation.
+    pub fn view_mut(&mut self) -> Result<EthernetFrameMut<'_>, FrameError> {
+        EthernetFrameMut::parse(self.0.as_mut())
+    }
+}
+
+impl EthernetFrame<Vec<u8>> {
+    /// Validates and takes ownership, returning the original buffer on error.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, (FrameError, Vec<u8>)> {
+        Self::from_owner(bytes)
+    }
+
+    /// Borrows the validated vector-backed frame.
     pub fn as_ref(&self) -> EthernetFrameRef<'_> {
         EthernetFrameRef { bytes: &self.0 }
     }
 
-    /// Mutably borrows the validated frame.
+    /// Mutably borrows the validated vector-backed frame.
     pub fn as_mut(&mut self) -> EthernetFrameMut<'_> {
         EthernetFrameMut { bytes: &mut self.0 }
     }
 
     /// Returns the original allocation.
     pub fn into_bytes(self) -> Vec<u8> {
-        self.0
+        self.into_owner()
     }
 }
 
@@ -315,6 +352,28 @@ mod tests {
         let inner = frame.encapsulated().unwrap();
         assert_eq!(inner.tags().len(), 0);
         assert_eq!(inner.payload().as_ptr(), bytes[14..].as_ptr());
+    }
+
+    #[test]
+    fn non_vector_owner_and_mac_ranges_preserve_original_storage() {
+        let mut bytes = vec![0; 17].into_boxed_slice();
+        bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+        let address = bytes.as_ptr();
+        let mut frame = EthernetFrame::from_owner(bytes).unwrap();
+        frame.view_mut().unwrap().set_source(MacAddress::new([2; 6]));
+        let view = frame.view().unwrap();
+        assert_eq!(view.destination_bytes().as_ptr(), address);
+        assert_eq!(view.source_bytes(), &[2; 6]);
+        assert_eq!(view.source_bytes().as_ptr(), address.wrapping_add(6));
+        assert_eq!(view.payload().as_ptr(), address.wrapping_add(14));
+        assert_eq!(frame.into_owner().as_ptr(), address);
+
+        let invalid = vec![0; 13].into_boxed_slice();
+        let address = invalid.as_ptr();
+        let Err((FrameError::Truncated, returned)) = EthernetFrame::from_owner(invalid) else {
+            panic!("invalid frame must return its original owner");
+        };
+        assert_eq!(returned.as_ptr(), address);
     }
 
     #[test]

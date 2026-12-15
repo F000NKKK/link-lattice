@@ -38,6 +38,9 @@ Model and Ethernet codec are independent of platform-specific providers. The fac
 ## 🎓 Usage
 
 Use `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` to validate a frame, then `encapsulated()` to inspect inner EtherType, VLAN tags and the borrowed payload.
+`EthernetFrame::from_owner(owner)` retains arbitrary byte storage without
+converting it to a vector. `view()` and `view_mut()` borrow it, while
+`destination_bytes()` and `source_bytes()` borrow the original MAC fields.
 
 ## 🛠️ Development
 
