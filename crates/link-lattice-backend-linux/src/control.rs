@@ -25,6 +25,7 @@
 
 use std::io;
 
+use link_lattice_model::MacAddress;
 use netlink_packet_core::{
     NLM_F_ACK, NLM_F_REQUEST, NetlinkBuffer, NetlinkHeader, NetlinkMessage, NetlinkPayload,
 };
@@ -32,7 +33,6 @@ use netlink_packet_route::RouteNetlinkMessage;
 use netlink_packet_route::link::{LinkAttribute, LinkFlags, LinkMessage};
 use netlink_sys::protocols::NETLINK_ROUTE;
 use netlink_sys::{Socket, SocketAddr};
-use link_lattice_model::MacAddress;
 
 use std::io::Result;
 
@@ -113,7 +113,9 @@ impl RouteSocket {
                 ));
             }
             LinkQuery::Name(name)
-                if name.is_empty() || name.len() >= libc::IFNAMSIZ || name.as_bytes().contains(&0) =>
+                if name.is_empty()
+                    || name.len() >= libc::IFNAMSIZ
+                    || name.as_bytes().contains(&0) =>
             {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -244,7 +246,9 @@ fn encode_change(index: u32, change: LinkChange, sequence: u32) -> Vec<u8> {
     link.header.index = index;
     match change {
         LinkChange::Mtu(mtu) => link.attributes.push(LinkAttribute::Mtu(mtu)),
-        LinkChange::Mac(mac) => link.attributes.push(LinkAttribute::Address(mac.octets().to_vec())),
+        LinkChange::Mac(mac) => link
+            .attributes
+            .push(LinkAttribute::Address(mac.octets().to_vec())),
         LinkChange::AdminUp(up) => {
             link.header.flags = if up {
                 LinkFlags::Up
@@ -556,8 +560,7 @@ mod tests {
             libc::EINTR,
             libc::ERANGE,
         ] {
-            let error =
-                decode_datagram(&ack(4, -code, &[]), 4, &mut Reply::default()).unwrap_err();
+            let error = decode_datagram(&ack(4, -code, &[]), 4, &mut Reply::default()).unwrap_err();
             assert_eq!(error.raw_os_error(), Some(code));
         }
     }
