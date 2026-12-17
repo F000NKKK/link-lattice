@@ -1,0 +1,12 @@
+[package]
+name = "link-lattice-comparison"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+link-lattice-ethernet = { path = "../../crates/link-lattice-ethernet" }
+etherparse = "0.19"
+pnet_packet = "0.35"
