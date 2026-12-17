@@ -144,7 +144,13 @@ jobs:
         with:
           components: miri
       - name: Check portable link-layer memory invariants
-        run: cargo miri test -p link-lattice-model -p link-lattice-ethernet -p link-lattice-arp
+        # Keep Miri focused on aliasing and ownership invariants; large exhaustive
+        # input loops are covered by native tests and libFuzzer.
+        run: >-
+          cargo miri test -p link-lattice-model -p link-lattice-ethernet -p link-lattice-arp --
+          --skip exhaustive_outer_type_classification
+          --skip arbitrary_frame_inputs_preserve_borrowed_ranges
+          --skip deep_vlan_stack_preserves_order_and_bounds
 
   package:
     runs-on: ubuntu-latest
