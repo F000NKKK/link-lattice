@@ -9,7 +9,6 @@ use std::{
     io,
     mem,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
-    time::{Duration, Instant},
 };
 
 const ETH_P_ALL: u16 = 0x0003;
@@ -280,18 +279,19 @@ impl FrameSocket {
 }
 
 fn ethernet_protocol(frame: &[u8]) -> io::Result<u16> {
-    let protocol = frame.get(12..14).ok_or_else(|| {
-        io::Error::new(
+    if frame.len() < ETHERNET_HEADER_LEN {
+        return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Ethernet frame is shorter than its 14-byte header",
-        )
-    })?;
-    Ok(u16::from_be_bytes([protocol[0], protocol[1]]))
+        ));
+    }
+    Ok(u16::from_be_bytes([frame[12], frame[13]]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn packet_type_decoding_preserves_unknown_values() {
