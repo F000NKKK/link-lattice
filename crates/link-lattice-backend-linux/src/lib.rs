@@ -31,7 +31,7 @@ mod capability_tests {
         let backend = NativeCapabilities;
         assert!(backend.supports(Capability::MAC_READ));
         assert!(backend.supports(Capability::MAC_MUTATION));
-        assert!(!backend.supports(Capability::MAC_CONFIGURATION));
+        assert!(!backend.supports(Capability::MAC_PERSISTENT_CONFIGURATION));
         assert!(backend.supports(Capability::MTU_READ));
         assert!(backend.supports(Capability::MTU_MUTATION));
         assert!(backend.supports(Capability::ADMIN_STATE));
