@@ -29,8 +29,9 @@ Typed link-layer protocols and replaceable frame I/O backends.
 | VLAN / QinQ | Borrowed stacked-tag traversal and in-place header encoding |
 | ARP | Borrowed and mutable Ethernet/IPv4 packet views; in-place encoding |
 | Native MAC management | Linux, Darwin and Windows providers |
+| Native frame I/O | Nonblocking Linux AF_PACKET send/receive with caller-owned buffers |
 
-The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; native frame I/O remains planned.
+The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Linux raw frame I/O uses a nonblocking AF_PACKET socket and requires CAP_NET_RAW. Darwin and Windows raw frame I/O remain planned. Privileged packet round-trip validation runs against a disposable Linux interface in CI.
 
 ## 🧩 Architecture
 

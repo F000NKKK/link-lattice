@@ -178,6 +178,20 @@ an explicitly provisioned disposable adapter LUID with NetworkAddress support
 and is not run against a hosted runner's management interface. Its test may
 leave a persistent override on failure, so the fixture must be disposable.
 
+## Native frame I/O
+
+The Linux backend exposes a nonblocking AF_PACKET socket bound to one
+interface. It sends caller-owned Ethernet frames and receives into caller-owned
+buffers, reporting the complete packet length, truncation state, EtherType,
+interface index, packet classification and source hardware address. It does
+not enable promiscuous mode, change interface state, allocate per packet, wait
+for readiness or introduce an async runtime. Callers integrate readiness with
+their selected executor and retain responsibility for parsing the borrowed
+buffer. Opening a raw socket requires CAP_NET_RAW (or equivalent authority).
+Linux advertises FRAME_RECEIVE and FRAME_TRANSMIT only after this implementation
+is present; Darwin and Windows do not advertise these capabilities until their
+native packet paths are implemented and tested.
+
 ## Executable Link workspace boundaries
 
 The seven-crate Link workspace is checked by [scripts/check_architecture.py](scripts/check_architecture.py).

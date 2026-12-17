@@ -181,11 +181,16 @@ jobs:
           set -euo pipefail
           name=llmac$$
           sudo ip link add dev "$name" type dummy
+          sudo ip link set dev "$name" up
           trap 'sudo ip link del dev "$name"' EXIT
           sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
             cargo test -p link-lattice-backend-linux --lib -- \
               --ignored --exact control::tests::real_mac_round_trip | tee "$RUNNER_TEMP/mac.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mac.log"
+          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_FRAME_INTERFACE=$name" \
+            cargo test -p link-lattice-backend-linux --lib -- \
+              --ignored --exact frame::tests::real_packet_round_trip | tee "$RUNNER_TEMP/frame.log"
+          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/frame.log"
       - name: Darwin disposable feth pair
         if: runner.os == 'macOS'
         shell: bash
