@@ -5,7 +5,9 @@
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{admin_up, mac_address, mac_from_sockaddr_dl, mtu, set_admin_up, set_mac_address, set_mtu};
+pub use mac::{
+    admin_up, mac_address, mac_from_sockaddr_dl, mtu, set_admin_up, set_mac_address, set_mtu,
+};
 
 #[cfg(target_os = "macos")]
 use link_lattice_model::{Capability, CapabilityProvider};

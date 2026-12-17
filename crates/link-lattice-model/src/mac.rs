@@ -111,10 +111,7 @@ mod tests {
                 let mut octets = [0; 6];
                 octets[index] = value;
                 let address = MacAddress::new(octets);
-                assert_eq!(
-                    address.is_interface_address(),
-                    index != 0 || value % 2 == 0
-                );
+                assert_eq!(address.is_interface_address(), index != 0 || value % 2 == 0);
                 assert_eq!(MacAddress::from_slice(&octets), Some(address));
                 assert_eq!(address.octets(), octets);
             }

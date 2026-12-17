@@ -3,7 +3,9 @@ use std::{io, mem, ptr};
 use windows_sys::{
     Win32::{
         Devices::DeviceAndDriverInstallation::*,
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_NOT_FOUND, INVALID_HANDLE_VALUE},
+        Foundation::{
+            ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_NOT_FOUND, INVALID_HANDLE_VALUE,
+        },
         NetworkManagement::{
             IpHelper::{
                 ConvertInterfaceGuidToLuid, GetIfEntry, GetIfEntry2, GetIpInterfaceEntry,
@@ -149,8 +151,8 @@ pub fn set_mtu(luid: u64, mtu: u32) -> io::Result<u32> {
         if family == AF_INET {
             ip.SitePrefixLength = 0;
         }
-        // SAFETY: the initialized row was obtained from IP Helper.
-        status(unsafe { SetIpInterfaceEntry(&ip) })?;
+        // SAFETY: the initialized row is writable and was obtained from IP Helper.
+        status(unsafe { SetIpInterfaceEntry(&mut ip) })?;
         Ok(true)
     })?;
     Ok(row(luid)?.Mtu)

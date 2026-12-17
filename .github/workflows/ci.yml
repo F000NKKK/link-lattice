@@ -27,6 +27,19 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --all --check
       - run: cargo test --workspace --all-features
+      - name: Verify foreign backend features leave the facade portable
+        shell: bash
+        env:
+          NATIVE_OS: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          case "$NATIVE_OS" in
+            Linux) foreign=macos,windows ;;
+            macOS) foreign=linux,windows ;;
+            Windows) foreign=linux,macos ;;
+            *) exit 2 ;;
+          esac
+          cargo test -p link-lattice --no-default-features --features "$foreign"
       - run: cargo test --manifest-path integration/materia/Cargo.toml
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps

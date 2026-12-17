@@ -86,7 +86,8 @@ fn encode(mac: MacAddress) -> libc::sockaddr {
 // Darwin libc does not expose these ioctl constants. Encode the native
 // ifreq layout as in Net Lattice, rather than copying Linux request numbers.
 const fn interface_ioctl(direction: libc::c_ulong, number: libc::c_ulong) -> libc::c_ulong {
-    direction | ((std::mem::size_of::<libc::ifreq>() as libc::c_ulong & 0x1fff) << 16)
+    direction
+        | ((std::mem::size_of::<libc::ifreq>() as libc::c_ulong & 0x1fff) << 16)
         | ((b'i' as libc::c_ulong) << 8)
         | number
 }
@@ -98,7 +99,7 @@ const SIOCSIFFLAGS: libc::c_ulong = interface_ioctl(0x8000_0000, 16);
 
 fn read_flags(socket: &OwnedFd, req: &mut libc::ifreq) -> io::Result<libc::c_short> {
     // SAFETY: socket and writable ifreq are live for the ioctl.
-    if unsafe { libc::ioctl(socket.as_raw_fd(), SIOCGIFFLAGS, req) } < 0 {
+    if unsafe { libc::ioctl(socket.as_raw_fd(), SIOCGIFFLAGS, &raw mut *req) } < 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: successful SIOCGIFFLAGS initialized the flags member.
