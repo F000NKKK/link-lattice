@@ -188,7 +188,10 @@ not enable promiscuous mode, change interface state, allocate per packet, wait
 for readiness or introduce an async runtime. Callers integrate readiness with
 their selected executor and retain responsibility for parsing the borrowed
 buffer. Opening a raw socket requires CAP_NET_RAW (or equivalent authority).
-Linux advertises FRAME_RECEIVE and FRAME_TRANSMIT only after this implementation
+The socket can optionally bind a single EtherType so the kernel filters the
+receive queue before userspace processing. Its descriptor implements AsFd,
+allowing readiness registration by an external executor without transferring
+ownership. Linux advertises FRAME_RECEIVE and FRAME_TRANSMIT only after this implementation
 is present; Darwin and Windows do not advertise these capabilities until their
 native packet paths are implemented and tested.
 

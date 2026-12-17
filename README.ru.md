@@ -50,9 +50,11 @@
 `link_lattice::parse_arp(&frame)` разбирает ARP внутри Ethernet/VLAN-кадра.
 
 При включённой Linux-фиче `native::FrameSocket::open("eth0")` открывает
-неблокирующий raw packet socket. `try_send(&frame)` передаёт кадр из
-заимствованного буфера, а `try_receive(&mut buffer)` заполняет буфер вызывающего
-кода. Перед разбором принятого кадра необходимо проверить флаг `truncated`.
+неблокирующий raw packet socket. Метод `open_protocol("eth0", 0x0800)` позволяет
+фильтровать принимаемые кадры по EtherType на уровне ядра. `try_send(&frame)`
+передаёт кадр из заимствованного буфера, а `try_receive(&mut buffer)` заполняет
+буфер вызывающего кода. Перед разбором кадра необходимо проверить флаг
+`truncated`.
 
 Реализации общего трейта провайдера указывают `type Set = Capability`.
 `Capability::require` возвращает типизированную ошибку, но больше не `const`.

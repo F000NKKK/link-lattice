@@ -94,6 +94,7 @@ pub struct ReceivedFrame {
 pub struct FrameSocket {
     fd: OwnedFd,
     interface_index: u32,
+    receive_protocol: u16,
 }
 
 impl AsFd for FrameSocket {
@@ -108,30 +109,40 @@ impl FrameSocket {
     /// The interface name must be nonempty and shorter than IFNAMSIZ.
     /// Opening a raw packet socket requires CAP_NET_RAW.
     pub fn open(interface: &str) -> io::Result<Self> {
-        if interface.is_empty()
-            || interface.len() >= libc::IFNAMSIZ
-            || interface.as_bytes().contains(&0)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid interface name",
-            ));
-        }
-        let name = CString::new(interface)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid interface name"))?;
-        // SAFETY: name is NUL-terminated and remains alive for this call.
-        let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
-        if index == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Self::open_index(index)
+        Self::open_protocol(interface, ETH_P_ALL)
+    }
+
+    /// Opens a nonblocking packet socket filtered to one EtherType.
+    ///
+    /// protocol is expressed in host byte order. The filter is applied by the
+    /// kernel before packets reach the receive queue. Opening a raw socket
+    /// requires CAP_NET_RAW.
+    pub fn open_protocol(interface: &str, protocol: u16) -> io::Result<Self> {
+        Self::open_index_with_protocol(resolve_interface_index(interface)?, protocol)
     }
 
     /// Opens a raw packet socket by a nonzero interface index.
     ///
-    /// The socket is nonblocking and bound to ETH_P_ALL on the selected
-    /// interface. Opening it requires CAP_NET_RAW.
+    /// The socket receives all EtherTypes delivered to the selected interface.
+    /// Opening it requires CAP_NET_RAW.
     pub fn open_index(interface_index: u32) -> io::Result<Self> {
+        Self::open_index_with_protocol(interface_index, ETH_P_ALL)
+    }
+
+    /// Opens a nonblocking packet socket by interface index and EtherType.
+    ///
+    /// protocol is expressed in host byte order. Zero is rejected because it
+    /// would create a socket that receives no protocol traffic.
+    pub fn open_index_with_protocol(
+        interface_index: u32,
+        protocol: u16,
+    ) -> io::Result<Self> {
+        if protocol == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "zero packet protocol",
+            ));
+        }
         if interface_index == 0 || libc::c_int::try_from(interface_index).is_err() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -144,7 +155,7 @@ impl FrameSocket {
             libc::socket(
                 libc::AF_PACKET,
                 libc::SOCK_RAW | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                ETH_P_ALL.to_be() as libc::c_int,
+                protocol.to_be() as libc::c_int,
             )
         };
         if raw_fd < 0 {
@@ -157,7 +168,7 @@ impl FrameSocket {
         // every field used by bind is initialized before the syscall.
         let mut address: libc::sockaddr_ll = unsafe { mem::zeroed() };
         address.sll_family = libc::AF_PACKET as libc::c_ushort;
-        address.sll_protocol = ETH_P_ALL.to_be();
+        address.sll_protocol = protocol.to_be();
         address.sll_ifindex = interface_index as libc::c_int;
         // SAFETY: address is a fully initialized sockaddr_ll of the given size.
         let result = unsafe {
@@ -174,12 +185,20 @@ impl FrameSocket {
         Ok(Self {
             fd,
             interface_index,
+            receive_protocol: protocol,
         })
     }
 
     /// Returns the interface index to which this socket is bound.
     pub const fn interface_index(&self) -> u32 {
         self.interface_index
+    }
+
+    /// Returns the receive EtherType filter in host byte order.
+    ///
+    /// ETH_P_ALL (3) means that all EtherTypes are accepted.
+    pub const fn receive_protocol(&self) -> u16 {
+        self.receive_protocol
     }
 
     /// Sends one complete Ethernet frame without waiting for socket readiness.
@@ -285,6 +304,26 @@ impl FrameSocket {
     }
 }
 
+fn resolve_interface_index(interface: &str) -> io::Result<u32> {
+    if interface.is_empty()
+        || interface.len() >= libc::IFNAMSIZ
+        || interface.as_bytes().contains(&0)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid interface name",
+        ));
+    }
+    let name = CString::new(interface)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid interface name"))?;
+    // SAFETY: name is NUL-terminated and remains alive for this call.
+    let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
+    if index == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(index)
+}
+
 fn ethernet_protocol(frame: &[u8]) -> io::Result<u16> {
     if frame.len() < ETHERNET_HEADER_LEN {
         return Err(io::Error::new(
@@ -340,6 +379,12 @@ mod tests {
             FrameSocket::open_index(0).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+        assert_eq!(
+            FrameSocket::open_index_with_protocol(1, 0)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 
     #[test]
@@ -349,14 +394,18 @@ mod tests {
             .expect("CI supplies a disposable Ethernet receive interface");
         let send_interface = std::env::var("LATTICE_TEST_FRAME_SEND_INTERFACE")
             .expect("CI supplies a disposable Ethernet send interface");
-        let receiver = FrameSocket::open(&interface).unwrap();
+        let receiver = FrameSocket::open_protocol(&interface, 0x88b5).unwrap();
         let sender = FrameSocket::open(&send_interface).unwrap();
+        assert_eq!(receiver.receive_protocol(), 0x88b5);
         let mut frame = [0u8; 60];
         frame[..6].fill(0xff);
         frame[6..12].copy_from_slice(&[0x02, 0, 0, 0, 0, 1]);
         frame[12..14].copy_from_slice(&0x88b5u16.to_be_bytes());
         frame[14..].fill(0x5a);
 
+        let mut filtered = frame;
+        filtered[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+        assert_eq!(sender.try_send(&filtered).unwrap(), filtered.len());
         assert_eq!(sender.try_send(&frame).unwrap(), frame.len());
 
         let deadline = Instant::now() + Duration::from_secs(2);
