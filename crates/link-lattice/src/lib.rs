@@ -235,5 +235,15 @@ mod tests {
             supports(Capability::MAC_READ),
             capabilities().contains(Capability::MAC_READ)
         );
+        #[cfg(any(
+            all(target_os = "linux", feature = "linux"),
+            all(windows, feature = "windows"),
+        ))]
+        assert!(supports(Capability::CARRIER_READ));
+        #[cfg(not(any(
+            all(target_os = "linux", feature = "linux"),
+            all(windows, feature = "windows"),
+        )))]
+        assert!(!supports(Capability::CARRIER_READ));
     }
 }
