@@ -261,42 +261,47 @@ impl<'a> EncapsulatedRef<'a> {
 
 /// Mutable Ethernet II frame, preserving header invariants.
 pub struct EthernetFrameMut<'a> {
-    bytes: &'a mut [u8],
+    header: &'a mut [u8; HEADER_LEN],
+    payload: &'a mut [u8],
 }
 
 impl<'a> EthernetFrameMut<'a> {
     /// Validates before allowing mutation.
     pub fn parse(bytes: &'a mut [u8]) -> Result<Self, FrameError> {
-        EthernetFrameRef::parse(bytes)?;
-        Ok(Self { bytes })
+        let (header, payload) = bytes
+            .split_first_chunk_mut::<HEADER_LEN>()
+            .ok_or(FrameError::Truncated)?;
+        EtherType::new(u16::from_be_bytes([header[12], header[13]]))
+            .ok_or(FrameError::NotEthernetIi)?;
+        Ok(Self { header, payload })
     }
 
     /// Updates the destination address in place.
     pub fn set_destination(&mut self, address: MacAddress) {
-        self.bytes[..6].copy_from_slice(&address.octets());
+        self.header[..6].copy_from_slice(&address.octets());
     }
 
     /// Updates the source address in place.
     pub fn set_source(&mut self, address: MacAddress) {
-        self.bytes[6..12].copy_from_slice(&address.octets());
+        self.header[6..12].copy_from_slice(&address.octets());
     }
 
     /// Updates the outer protocol type.
     pub fn set_ether_type(&mut self, kind: EtherType) {
-        self.bytes[12..14].copy_from_slice(&kind.get().to_be_bytes());
+        self.header[12..14].copy_from_slice(&kind.get().to_be_bytes());
     }
 
     /// Mutably borrows the payload.
     pub fn payload_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes[HEADER_LEN..]
+        self.payload
     }
 
     /// Borrows the validated frame.
     pub fn as_ref(&self) -> EthernetFrameRef<'_> {
-        let (header, payload) = self.bytes
-            .split_first_chunk::<HEADER_LEN>()
-            .expect("validated header");
-        EthernetFrameRef { header, payload }
+        EthernetFrameRef {
+            header: self.header,
+            payload: self.payload,
+        }
     }
 }
 
@@ -335,6 +340,25 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> EthernetFrame<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mutable_view_preserves_disjoint_storage() {
+        let mut bytes = [0u8; HEADER_LEN + 3];
+        bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+        let base = bytes.as_ptr();
+        let mut frame = EthernetFrameMut::parse(&mut bytes).unwrap();
+        frame.set_destination(MacAddress::new([2; 6]));
+        frame.set_source(MacAddress::new([4; 6]));
+        frame.set_ether_type(EtherType::IPV6);
+        frame.payload_mut().copy_from_slice(&[1, 2, 3]);
+        let view = frame.as_ref();
+        assert_eq!(view.destination_bytes().as_ptr(), base);
+        assert_eq!(view.source_bytes(), &[4; 6]);
+        assert_eq!(view.destination_bytes(), &[2; 6]);
+        assert_eq!(view.ether_type(), EtherType::IPV6);
+        assert_eq!(view.payload().as_ptr(), base.wrapping_add(HEADER_LEN));
+        assert_eq!(view.payload(), &[1, 2, 3]);
+    }
 
     #[test]
     fn exhaustive_outer_type_classification() {
