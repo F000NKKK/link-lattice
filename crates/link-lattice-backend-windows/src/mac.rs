@@ -3,14 +3,16 @@ use std::{io, mem, ptr};
 use windows_sys::{
     Win32::{
         Devices::DeviceAndDriverInstallation::*,
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, INVALID_HANDLE_VALUE},
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_NOT_FOUND, INVALID_HANDLE_VALUE},
         NetworkManagement::{
             IpHelper::{
-                ConvertInterfaceGuidToLuid, GetIfEntry, GetIfEntry2, MIB_IF_ROW2,
-                MIB_IFROW, MIB_IF_ADMIN_STATUS_DOWN, MIB_IF_ADMIN_STATUS_UP, SetIfEntry,
+                ConvertInterfaceGuidToLuid, GetIfEntry, GetIfEntry2, GetIpInterfaceEntry,
+                MIB_IF_ADMIN_STATUS_DOWN, MIB_IF_ADMIN_STATUS_UP, MIB_IF_ROW2, MIB_IFROW,
+                MIB_IPINTERFACE_ROW, SetIfEntry, SetIpInterfaceEntry,
             },
             Ndis::NET_LUID_LH,
         },
+        Networking::WinSock::{AF_INET, AF_INET6},
         System::Registry::*,
     },
     core::GUID,
@@ -121,6 +123,67 @@ pub fn set_admin_up(luid: u64, up: bool) -> io::Result<bool> {
 /// Reads the interface MTU reported by IP Helper.
 pub fn mtu(luid: u64) -> io::Result<u32> {
     Ok(row(luid)?.Mtu)
+}
+
+/// Requests MTU for every existing IP family and returns the observed link MTU.
+///
+/// Windows stores IP MTU per address family. An error can leave a partial
+/// update; callers must observe both families before retrying.
+pub fn set_mtu(luid: u64, mtu: u32) -> io::Result<u32> {
+    if mtu == 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    row(luid)?;
+    submit_mtu(|family| {
+        // SAFETY: the native row is zero-initializable.
+        let mut ip: MIB_IPINTERFACE_ROW = unsafe { mem::zeroed() };
+        ip.Family = family;
+        ip.InterfaceLuid = NET_LUID_LH { Value: luid };
+        // SAFETY: the writable row identifies an IP interface.
+        let code = unsafe { GetIpInterfaceEntry(&mut ip) };
+        if code == ERROR_NOT_FOUND {
+            return Ok(false);
+        }
+        status(code)?;
+        ip.NlMtu = mtu;
+        if family == AF_INET {
+            ip.SitePrefixLength = 0;
+        }
+        // SAFETY: the initialized row was obtained from IP Helper.
+        status(unsafe { SetIpInterfaceEntry(&ip) })?;
+        Ok(true)
+    })?;
+    Ok(row(luid)?.Mtu)
+}
+
+fn submit_mtu(mut submit: impl FnMut(u16) -> io::Result<bool>) -> io::Result<()> {
+    let mut applied = false;
+    for family in [AF_INET, AF_INET6] {
+        applied |= submit(family)?;
+    }
+    if applied {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(ERROR_NOT_FOUND as i32))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn mtu_submission_handles_missing_families_and_partial_failure() {
+    assert!(submit_mtu(|_| Ok(false)).is_err());
+    assert!(submit_mtu(|family| Ok(family == AF_INET6)).is_ok());
+    let mut calls = 0;
+    let result = submit_mtu(|family| {
+        calls += 1;
+        if family == AF_INET {
+            Ok(true)
+        } else {
+            Err(io::ErrorKind::PermissionDenied.into())
+        }
+    });
+    assert_eq!(calls, 2);
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
 }
 
 struct Devices(HDEVINFO);
