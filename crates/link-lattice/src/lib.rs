@@ -177,7 +177,10 @@ mod tests {
         bytes[12..14].copy_from_slice(&ethernet::EtherType::IPV4.get().to_be_bytes());
         let original = bytes;
         let mut frame = ethernet::EthernetFrameMut::parse(&mut bytes).unwrap();
-        assert!(matches!(parse_arp_mut(&mut frame), Err(ArpFrameError::NotArp)));
+        assert!(matches!(
+            parse_arp_mut(&mut frame),
+            Err(ArpFrameError::NotArp)
+        ));
         assert_eq!(bytes, original);
 
         bytes[12..14].copy_from_slice(&ethernet::EtherType::ARP.get().to_be_bytes());
