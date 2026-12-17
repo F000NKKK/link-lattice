@@ -30,6 +30,17 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps
 
+  miri:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: Check portable link-layer memory invariants
+        run: cargo miri test -p link-lattice-model -p link-lattice-ethernet
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
