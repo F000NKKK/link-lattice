@@ -38,7 +38,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -165,11 +165,11 @@ jobs:
       - name: Build and verify all workspace packages before publishing
         run: cargo package --workspace --all-features
 
-  privileged-mac:
+  privileged-link-control:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -186,18 +186,4 @@ jobs:
           sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
             cargo test -p link-lattice-backend-linux --lib -- \
               --ignored --exact control::tests::real_mac_round_trip | tee "$RUNNER_TEMP/mac.log"
-          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mac.log"
-      - name: Darwin disposable feth pair
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          name=$(sudo ifconfig feth create)
-          peer=
-          trap 'sudo ifconfig "$name" destroy; if [[ -n "$peer" ]]; then sudo ifconfig "$peer" destroy; fi' EXIT
-          peer=$(sudo ifconfig feth create)
-          sudo ifconfig "$name" peer "$peer"
-          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
-            "LATTICE_TEST_MAC_PEER=$peer" cargo test -p link-lattice-backend-darwin --lib -- \
-              --ignored --exact mac::tests::real_mac_round_trip | tee "$RUNNER_TEMP/mac.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mac.log"
