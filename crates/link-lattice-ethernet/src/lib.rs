@@ -92,6 +92,62 @@ impl core::fmt::Display for BoundedFrameError {
 
 impl std::error::Error for BoundedFrameError {}
 
+/// Failure to encode an Ethernet II header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeaderEncodeError {
+    /// The destination buffer cannot contain the complete header.
+    BufferTooSmall,
+    /// The final EtherType would introduce another VLAN tag.
+    VlanPayloadType,
+}
+
+impl core::fmt::Display for HeaderEncodeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::BufferTooSmall => f.write_str("Ethernet header buffer too small"),
+            Self::VlanPayloadType => f.write_str("final EtherType must not be a VLAN tag"),
+        }
+    }
+}
+
+impl std::error::Error for HeaderEncodeError {}
+
+/// Writes an Ethernet II header with optional VLAN tags in outer-to-inner order.
+///
+/// Returns the remaining writable payload in the original buffer. No allocation,
+/// payload copy, padding or FCS generation is performed. On error the entire
+/// buffer is unchanged. Reserved VLAN control values are preserved verbatim.
+pub fn encode_header<'a>(
+    bytes: &'a mut [u8],
+    destination: MacAddress,
+    source: MacAddress,
+    tags: &[VlanTag],
+    payload_type: EtherType,
+) -> Result<&'a mut [u8], HeaderEncodeError> {
+    if payload_type.is_vlan() {
+        return Err(HeaderEncodeError::VlanPayloadType);
+    }
+    let header_len = tags
+        .len()
+        .checked_mul(4)
+        .and_then(|len| len.checked_add(HEADER_LEN))
+        .ok_or(HeaderEncodeError::BufferTooSmall)?;
+    if bytes.len() < header_len {
+        return Err(HeaderEncodeError::BufferTooSmall);
+    }
+    let (header, payload) = bytes.split_at_mut(header_len);
+    header[..6].copy_from_slice(&destination.octets());
+    header[6..12].copy_from_slice(&source.octets());
+    let fields = &mut header[12..];
+    let (tag_fields, final_type) = fields.split_at_mut(tags.len() * 4);
+    for (field, tag) in tag_fields.chunks_exact_mut(4).zip(tags) {
+        field[..2].copy_from_slice(&tag.kind.get().to_be_bytes());
+        field[2..].copy_from_slice(&tag.control.to_be_bytes());
+    }
+    final_type.copy_from_slice(&payload_type.get().to_be_bytes());
+    Ok(payload)
+}
+
 /// Validated, borrowed frame. Payload may include Ethernet padding.
 #[derive(Debug)]
 pub struct EthernetFrameRef<'a> {
@@ -208,6 +264,22 @@ pub struct VlanTag {
 }
 
 impl VlanTag {
+    /// Constructs a tag from a supported TPID and raw 16-bit control field.
+    ///
+    /// Preserves reserved wire values; does not impose a VLAN policy.
+    pub const fn new(kind: EtherType, control: u16) -> Option<Self> {
+        if kind.is_vlan() {
+            Some(Self { kind, control })
+        } else {
+            None
+        }
+    }
+
+    /// Raw tag control information (TCI), in host byte order.
+    pub const fn control(self) -> u16 {
+        self.control
+    }
+
     /// Tag protocol identifier (TPID).
     #[inline]
     pub const fn ether_type(self) -> EtherType {
@@ -362,6 +434,67 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> EthernetFrame<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_encoding_round_trips_without_touching_payload() {
+        let destination = MacAddress::new([2; 6]);
+        let source = MacAddress::new([4; 6]);
+        let tags = [
+            VlanTag::new(EtherType::SERVICE_VLAN, 0xb064).unwrap(),
+            VlanTag::new(EtherType::VLAN, 0xffff).unwrap(),
+        ];
+        for count in 0..=tags.len() {
+            let mut bytes = [0xa5; 25];
+            let base = bytes.as_ptr();
+            let offset = HEADER_LEN + count * 4;
+            let payload = encode_header(
+                &mut bytes,
+                destination,
+                source,
+                &tags[..count],
+                EtherType::IPV6,
+            )
+            .unwrap();
+            assert_eq!(payload.as_ptr(), base.wrapping_add(offset));
+            assert!(payload.iter().all(|&byte| byte == 0xa5));
+            payload[0] = 42;
+
+            let frame = EthernetFrameRef::parse(&bytes).unwrap();
+            let inner = frame.encapsulated().unwrap();
+            assert_eq!(frame.destination(), destination);
+            assert_eq!(frame.source(), source);
+            assert_eq!(inner.ether_type(), EtherType::IPV6);
+            assert!(inner.tags().eq(tags[..count].iter().copied()));
+            assert_eq!(inner.payload().as_ptr(), base.wrapping_add(offset));
+            assert_eq!(inner.payload()[0], 42);
+        }
+        assert_eq!(tags[1].control(), 0xffff);
+        assert!(VlanTag::new(EtherType::ARP, 0).is_none());
+    }
+
+    #[test]
+    fn header_encoding_errors_leave_storage_unchanged() {
+        let address = MacAddress::new([0; 6]);
+        let tags = [VlanTag::new(EtherType::VLAN, 1).unwrap()];
+        let mut bytes = [0xa5; HEADER_LEN + 4];
+        for len in 0..bytes.len() {
+            assert_eq!(
+                encode_header(&mut bytes[..len], address, address, &tags, EtherType::ARP),
+                Err(HeaderEncodeError::BufferTooSmall)
+            );
+            assert_eq!(bytes, [0xa5; HEADER_LEN + 4]);
+        }
+        assert_eq!(
+            encode_header(&mut bytes, address, address, &tags, EtherType::VLAN),
+            Err(HeaderEncodeError::VlanPayloadType)
+        );
+        assert_eq!(bytes, [0xa5; HEADER_LEN + 4]);
+        assert!(
+            encode_header(&mut bytes, address, address, &tags, EtherType::ARP)
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[test]
     fn mutable_view_preserves_disjoint_storage() {
