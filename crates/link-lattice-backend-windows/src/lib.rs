@@ -4,7 +4,7 @@
 
 mod mac;
 pub use mac::{
-    admin_up, configure_mac_address, mac_address, mac_from_physical_address, mtu,
+    admin_up, carrier_up, configure_mac_address, mac_address, mac_from_physical_address, mtu,
     restart_and_verify_mac_address, set_admin_up, set_mtu,
 };
 
@@ -25,6 +25,7 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MTU_READ)
             .union(Capability::MTU_MUTATION)
             .union(Capability::ADMIN_STATE)
+            .union(Capability::CARRIER_READ)
     }
 }
 
@@ -41,6 +42,6 @@ mod capability_tests {
         assert!(backend.supports(Capability::MTU_READ));
         assert!(backend.supports(Capability::MTU_MUTATION));
         assert!(backend.supports(Capability::ADMIN_STATE));
-        assert!(!backend.supports(Capability::CARRIER_READ));
+        assert!(backend.supports(Capability::CARRIER_READ));
     }
 }

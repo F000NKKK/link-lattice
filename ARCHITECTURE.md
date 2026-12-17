@@ -57,7 +57,7 @@ error rather than silently degrading.
 
 | Layer | Pure protocol crates | Backend boundary |
 | --- | --- | --- |
-| Link | Ethernet, VLAN, ARP | Native link control (MAC, MTU, administrative state; carrier read on Linux); no frame I/O |
+| Link | Ethernet, VLAN, ARP | Native link control (MAC, MTU, administrative state; carrier read on Linux and Windows); no frame I/O |
 | IP | IPv4, IPv6, ICMPv4/v6, NDP | Raw packet I/O and optional userspace IP processing |
 | Transport | TCP, UDP, SCTP | Native sockets or userspace transport engines |
 | TLS | TLS, DTLS contracts and model | Verified cryptographic/session engines |
@@ -198,7 +198,7 @@ consuming an owned packet or frame returns the owner without allocating or
 copying. The standalone Materia integration tests check pool-slot identity
 and reclamation.
 Native link-control operations (MAC, MTU and administrative state, plus
-optional Linux carrier observation) remain available independently of packet transport. Link does not advertise transport
+optional Linux and Windows carrier observation) remain available independently of packet transport. Link does not advertise transport
 capabilities or create a separate I/O backend.
 
 ## Executable Link workspace boundaries

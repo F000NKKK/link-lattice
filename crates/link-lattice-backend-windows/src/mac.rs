@@ -12,7 +12,10 @@ use windows_sys::{
                 MIB_IF_ADMIN_STATUS_DOWN, MIB_IF_ADMIN_STATUS_UP, MIB_IF_ROW2, MIB_IFROW,
                 MIB_IPINTERFACE_ROW, SetIfEntry, SetIpInterfaceEntry,
             },
-            Ndis::NET_LUID_LH,
+            Ndis::{
+                MediaConnectStateConnected, MediaConnectStateDisconnected,
+                MediaConnectStateUnknown, NET_LUID_LH,
+            },
         },
         Networking::WinSock::{AF_INET, AF_INET6},
         System::Registry::*,
@@ -100,6 +103,23 @@ pub fn mac_address(luid: u64) -> io::Result<MacAddress> {
 /// Reads the administrative state, independently of carrier state.
 pub fn admin_up(luid: u64) -> io::Result<bool> {
     Ok(row(luid)?.AdminStatus as u32 == MIB_IF_ADMIN_STATUS_UP)
+}
+
+/// Decodes the IP Helper media connection state. Unknown and future values
+/// are not interpreted as a disconnected link.
+fn decode_carrier_state(state: i32) -> Option<bool> {
+    match state {
+        MediaConnectStateConnected => Some(true),
+        MediaConnectStateDisconnected => Some(false),
+        MediaConnectStateUnknown => None,
+        _ => None,
+    }
+}
+
+/// Reads physical carrier state independently of the administrative state.
+/// Returns `None` when Windows or the network driver reports an unknown state.
+pub fn carrier_up(luid: u64) -> io::Result<Option<bool>> {
+    Ok(decode_carrier_state(row(luid)?.MediaConnectState))
 }
 
 /// Requests administrative state and returns a fresh observed state.
@@ -408,6 +428,20 @@ pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carrier_state_decoding_keeps_unknown_distinct_from_disconnected() {
+        assert_eq!(
+            decode_carrier_state(MediaConnectStateConnected),
+            Some(true)
+        );
+        assert_eq!(
+            decode_carrier_state(MediaConnectStateDisconnected),
+            Some(false)
+        );
+        assert_eq!(decode_carrier_state(MediaConnectStateUnknown), None);
+        assert_eq!(decode_carrier_state(i32::MAX), None);
+    }
 
     #[test]
     fn registry_strings_respect_reported_byte_count() {
