@@ -107,7 +107,10 @@ mod capability_tests {
         assert!(Capability::from_bits(1 << 7).is_none());
         assert!(Capability::from_bits(1 << 8).is_none());
         assert_eq!(Capability::named("MTU_READ"), Some(Capability::MTU_READ));
-        assert_eq!(Capability::named("CARRIER_READ"), Some(Capability::CARRIER_READ));
+        assert_eq!(
+            Capability::named("CARRIER_READ"),
+            Some(Capability::CARRIER_READ)
+        );
         let combined = Capability::MAC_READ.union(Capability::MTU_READ);
         assert!(combined.contains(Capability::MAC_READ));
         assert!(combined.contains(Capability::MTU_READ));

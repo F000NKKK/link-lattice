@@ -727,7 +727,7 @@ mod tests {
                 9,
                 IFF_UP,
                 &[
-                    nla(IFLA_IFNAME, b"eth-test\\0"),
+                    nla(IFLA_IFNAME, b"eth-test\0"),
                     nla(IFLA_MTU, &1500u32.to_ne_bytes()),
                     nla(IFLA_CARRIER, &[carrier]),
                 ],
@@ -736,6 +736,7 @@ mod tests {
             let mut reply = Reply::default();
             assert!(decode_datagram(&datagram, sequence, &mut reply).unwrap());
             let link = reply.link.unwrap();
+            assert_eq!(link.name, "eth-test");
             assert_ne!(link.flags & IFF_UP, 0);
             assert_eq!(link.carrier_up, Some(expected));
         }
