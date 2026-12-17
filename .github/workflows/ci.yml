@@ -191,3 +191,7 @@ jobs:
             cargo test -p link-lattice-backend-linux --lib -- \
               --ignored --exact control::tests::real_admin_state_round_trip | tee "$RUNNER_TEMP/admin-state.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/admin-state.log"
+          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
+            cargo test -p link-lattice-backend-linux --lib -- \
+              --ignored --exact control::tests::real_mtu_round_trip_preserves_administrative_state | tee "$RUNNER_TEMP/mtu.log"
+          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mtu.log"
