@@ -29,7 +29,7 @@ Typed link-layer protocols and replaceable frame I/O backends.
 | VLAN / QinQ | Borrowed stacked-tag traversal |
 | Native MAC management | Linux, Darwin and Windows providers |
 
-The portable model and Ethernet codec have no external dependencies. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; ARP and native frame I/O remain planned.
+The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; ARP and native frame I/O remain planned.
 
 ## 🧩 Architecture
 
@@ -41,6 +41,10 @@ Use `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` to validate a fram
 `EthernetFrame::from_owner(owner)` retains arbitrary byte storage without
 converting it to a vector. `view()` and `view_mut()` borrow it, while
 `destination_bytes()` and `source_bytes()` borrow the original MAC fields.
+
+Provider implementations now declare `type Set = Capability` using the shared
+Cap Potentia trait. `Capability::require` retains its typed error and is no longer
+a const operation.
 
 ## 🛠️ Development
 

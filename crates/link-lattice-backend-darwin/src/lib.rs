@@ -20,6 +20,8 @@ pub struct NativeCapabilities;
 
 #[cfg(target_os = "macos")]
 impl CapabilityProvider for NativeCapabilities {
+    type Set = Capability;
+
     fn capabilities(&self) -> Capability {
         Capability::MAC_READ
             .union(Capability::MAC_MUTATION)

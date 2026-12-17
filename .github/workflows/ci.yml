@@ -14,6 +14,16 @@ jobs:
         run: |
           python3 scripts/check_architecture.py --self-test
           python3 scripts/check_architecture.py
+      - name: Keep the Ethernet codec independent of the capability engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tree -p link-lattice-ethernet -e normal --prefix none --format '{p}' > codec-dependencies.txt
+          if grep -q '^cap-potentia-core v' codec-dependencies.txt; then
+            cat codec-dependencies.txt
+            exit 1
+          fi
+          cargo test -p link-lattice-ethernet --no-default-features
 
   test:
     strategy:

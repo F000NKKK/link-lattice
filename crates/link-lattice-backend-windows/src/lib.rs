@@ -16,6 +16,8 @@ use link_lattice_model::{Capability, CapabilityProvider};
 pub struct NativeCapabilities;
 
 impl CapabilityProvider for NativeCapabilities {
+    type Set = Capability;
+
     fn capabilities(&self) -> Capability {
         Capability::MAC_READ
             .union(Capability::MAC_MUTATION)

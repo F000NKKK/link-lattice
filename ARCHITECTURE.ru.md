@@ -9,7 +9,9 @@ Link владеет MAC-адресами, EtherType, Ethernet и VLAN. Моде�
 ## Автоматический контроль границ Link
 
 [Скрипт проверки](scripts/check_architecture.py) контролирует шесть крейтов.
-Model не имеет зависимостей, Ethernet зависит только от Model, а нативные
+Model подключает Cap Potentia Core через включённую по умолчанию фичу
+`capabilities`. Ethernet использует Model без default features и не тянет
+внешние пакеты. Нативные
 Linux, Darwin и Windows backend используют Model и свои целевые системные
 библиотеки. Фасад включает Model и Ethernet безусловно и выбирает только
 соответствующий опциональный backend. Default пуст. Проверяются объявления

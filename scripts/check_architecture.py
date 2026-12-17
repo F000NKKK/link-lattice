@@ -19,9 +19,10 @@ TARGETS = {
     DARWIN: 'cfg(target_os = "macos")',
     WINDOWS: 'cfg(windows)',
 }
+CAPABILITY_ENGINE = "cap-potentia-core"
 NETLINK = {"netlink-packet-core", "netlink-packet-route", "netlink-sys"}
 POLICY = {
-    MODEL: set(),
+    MODEL: {(CAPABILITY_ENGINE, None, True)},
     CODEC: {(MODEL, None, False)},
     LINUX: {(name, TARGETS[LINUX], False) for name in NETLINK | {MODEL, "libc"}},
     DARWIN: {(name, TARGETS[DARWIN], False) for name in (MODEL, "libc")},
@@ -29,16 +30,27 @@ POLICY = {
     FACADE: {(MODEL, None, False), (CODEC, None, False),
              *((name, cfg, True) for name, cfg in TARGETS.items())},
 }
-FEATURES = {FACADE: {
-    "linux": {f"dep:{LINUX}"}, "macos": {f"dep:{DARWIN}"},
-    "windows": {f"dep:{WINDOWS}"},
-}}
-DEP_FEATURES = {(WINDOWS, "windows-sys"): {
-    "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation",
-    "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
-    "Win32_Networking_WinSock", "Win32_System_Registry",
-}}
-NO_DEFAULTS = {(LINUX, name) for name in NETLINK}
+FEATURES = {
+    MODEL: {"default": {"capabilities"}, "capabilities": {f"dep:{CAPABILITY_ENGINE}"}},
+    FACADE: {
+        "linux": {f"dep:{LINUX}"},
+        "macos": {f"dep:{DARWIN}"},
+        "windows": {f"dep:{WINDOWS}"},
+    },
+}
+DEP_FEATURES = {
+    **{(name, MODEL): {"capabilities"} for name in (FACADE, LINUX, DARWIN, WINDOWS)},
+    (WINDOWS, "windows-sys"): {
+        "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation",
+        "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+        "Win32_Networking_WinSock", "Win32_System_Registry",
+    },
+}
+NO_DEFAULTS = (
+    {(LINUX, name) for name in NETLINK}
+    | {(name, MODEL) for name in (FACADE, CODEC, LINUX, DARWIN, WINDOWS)}
+    | {(MODEL, CAPABILITY_ENGINE)}
+)
 
 
 def violations(metadata):
@@ -73,6 +85,12 @@ def violations(metadata):
                     actual = dep.get("path")
                     if actual is None or Path(actual).resolve() != expected.resolve():
                         errors.append(f"{name}: {other} must refer to its workspace member")
+            if other == CAPABILITY_ENGINE and (
+                dep.get("source") != "registry+https://github.com/rust-lang/crates.io-index"
+                or dep.get("req") != "=0.1.0"
+                or dep.get("path") is not None
+            ):
+                errors.append(f"{name}: Cap Potentia must be published crates.io 0.1.0")
             expected = DEP_FEATURES.get((name, other), set())
             if set(dep["features"]) != expected:
                 errors.append(f"{name}: unexpected feature requests on {other}")
@@ -99,7 +117,10 @@ def fixture():
                 {"name": dep, "kind": None, "optional": opt, "target": cfg,
                  "features": sorted(DEP_FEATURES.get((name, dep), set())),
                  "uses_default_features": (name, dep) not in NO_DEFAULTS,
-                 "path": str(ROOT / "crates" / dep) if dep in POLICY else None}
+                 "path": str(ROOT / "crates" / dep) if dep in POLICY else None,
+                 "source": "registry+https://github.com/rust-lang/crates.io-index"
+                 if dep == CAPABILITY_ENGINE else None,
+                 "req": "=0.1.0" if dep == CAPABILITY_ENGINE else None}
                 for dep, cfg, opt in sorted(edges, key=repr)
             ],
             "features": {key: sorted(value)
@@ -129,6 +150,19 @@ class BoundaryTests(unittest.TestCase):
             "name": "async-lattice", "kind": None, "optional": True, "target": None,
         })
         self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_capability_engine_requires_published_version(self):
+        for key, value in (("source", "git+example"), ("req", "^0.1.0"),
+                           ("path", "/tmp/local-cap-potentia")):
+            with self.subTest(key=key):
+                data = fixture()
+                model = next(p for p in data["packages"] if p["name"] == MODEL)
+                next(d for d in model["dependencies"] if d["name"] == CAPABILITY_ENGINE)[key] = value
+                self.assertTrue(any("published crates.io" in e for e in violations(data)))
+
+    def test_codec_cannot_enable_capability_engine(self):
+        self.dependency(CODEC, MODEL)["features"] = ["capabilities"]
+        self.assertTrue(any("unexpected feature requests" in e for e in violations(self.data)))
 
     def test_codec_reverse_edge(self):
         self.package(CODEC)["dependencies"].append({

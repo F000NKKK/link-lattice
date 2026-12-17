@@ -8,5 +8,5 @@ repository.workspace = true
 description = "Native Darwin link-layer interface address operations"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-link-lattice-model.workspace = true
+link-lattice-model = { workspace = true, features = ["capabilities"] }
 libc = "0.2.189"
