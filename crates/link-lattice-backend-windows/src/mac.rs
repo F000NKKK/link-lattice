@@ -124,11 +124,21 @@ fn registry_string(key: &Key, name: &str) -> io::Result<String> {
             &mut size,
         )
     })?;
-    let end = buffer
-        .iter()
-        .position(|&unit| unit == 0)
+    decode_registry_string(&buffer, size)
+}
+
+fn decode_registry_string(buffer: &[u16], size: u32) -> io::Result<String> {
+    if size < 2 || size % 2 != 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let units = buffer
+        .get(..(size / 2) as usize)
         .ok_or(io::ErrorKind::InvalidData)?;
-    String::from_utf16(&buffer[..end]).map_err(|_| io::ErrorKind::InvalidData.into())
+    let (last, text) = units.split_last().ok_or(io::ErrorKind::InvalidData)?;
+    if *last != 0 || text.contains(&0) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    String::from_utf16(text).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
 fn find_device(guid: &GUID, access: u32) -> io::Result<(Devices, SP_DEVINFO_DATA, Key)> {
@@ -234,6 +244,7 @@ pub fn configure_mac_address(luid: u64, mac: MacAddress) -> io::Result<()> {
 /// Drivers requiring a reboot, delayed re-enumeration or refusing the address
 /// return an error rather than a false success.
 pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Result<()> {
+    configured_address(expected)?;
     let row = row(luid)?;
     let guid = row.InterfaceGuid;
     let (devices, data, key) = find_device(&guid, KEY_READ)?;
@@ -299,6 +310,17 @@ pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_strings_respect_reported_byte_count() {
+        let buffer = [65, 66, 0, 0];
+        assert_eq!(decode_registry_string(&buffer, 6).unwrap(), "AB");
+        for size in [0, 1, 2, 3, 4, 5, 7, 8, 10, u32::MAX] {
+            assert!(decode_registry_string(&buffer, size).is_err());
+        }
+        assert!(decode_registry_string(&[0xd800, 0], 4).is_err());
+        assert_eq!(decode_registry_string(&[0], 2).unwrap(), "");
+    }
 
     #[test]
     fn guid_format_matches_adapter_registry_identity() {
