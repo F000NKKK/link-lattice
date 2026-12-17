@@ -21,6 +21,7 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MTU_READ)
             .union(Capability::MTU_MUTATION)
             .union(Capability::ADMIN_STATE)
+            .union(Capability::CARRIER_READ)
     }
 }
 
@@ -37,5 +38,6 @@ mod capability_tests {
         assert!(backend.supports(Capability::MTU_READ));
         assert!(backend.supports(Capability::MTU_MUTATION));
         assert!(backend.supports(Capability::ADMIN_STATE));
+        assert!(backend.supports(Capability::CARRIER_READ));
     }
 }

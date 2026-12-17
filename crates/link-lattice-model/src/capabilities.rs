@@ -28,6 +28,8 @@ capabilities! {
         MTU_MUTATION = 1 << 4,
         /// Request an administrative state change.
         ADMIN_STATE = 1 << 5,
+        /// Read kernel-reported link carrier state when available.
+        CARRIER_READ = 1 << 6,
     }
 }
 
@@ -92,6 +94,7 @@ mod capability_tests {
             Capability::MTU_READ,
             Capability::MTU_MUTATION,
             Capability::ADMIN_STATE,
+            Capability::CARRIER_READ,
         ];
         for (i, flag) in flags.iter().enumerate() {
             assert!(!Capability::empty().contains(*flag));
@@ -99,12 +102,12 @@ mod capability_tests {
                 assert_eq!(flag.contains(*other), i == j);
             }
         }
-        assert_eq!(Capability::ALL.bits(), 0b0011_1111);
+        assert_eq!(Capability::ALL.bits(), 0b0111_1111);
         // Packet transport is outside Link's capability namespace.
-        assert!(Capability::from_bits(1 << 6).is_none());
         assert!(Capability::from_bits(1 << 7).is_none());
         assert!(Capability::from_bits(1 << 8).is_none());
         assert_eq!(Capability::named("MTU_READ"), Some(Capability::MTU_READ));
+        assert_eq!(Capability::named("CARRIER_READ"), Some(Capability::CARRIER_READ));
         let combined = Capability::MAC_READ.union(Capability::MTU_READ);
         assert!(combined.contains(Capability::MAC_READ));
         assert!(combined.contains(Capability::MTU_READ));

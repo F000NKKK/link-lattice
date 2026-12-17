@@ -44,5 +44,6 @@ mod capability_tests {
         assert!(backend.supports(Capability::MTU_READ));
         assert!(backend.supports(Capability::MTU_MUTATION));
         assert!(backend.supports(Capability::ADMIN_STATE));
+        assert!(!backend.supports(Capability::CARRIER_READ));
     }
 }

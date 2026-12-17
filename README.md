@@ -28,9 +28,9 @@ Typed link-layer protocols and replaceable native link-control providers.
 | Ethernet II | Borrowed, mutable and owned frame views |
 | VLAN / QinQ | Borrowed stacked-tag traversal and in-place header encoding |
 | ARP | Borrowed, mutable and owned Ethernet/IPv4 packet views; in-place encoding |
-| Native link control | MAC, MTU and administrative state providers on Linux, Darwin and Windows |
+| Native link control | MAC, MTU and administrative state on Linux, Darwin and Windows; optional carrier observation on Linux |
 
-The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Linux exposes synchronous rtnetlink control; `RouteSocket::mtu`, `admin_up`, `set_mtu`, `set_mac_address` and `set_admin_up` observe or verify effective interface state. These are control-plane operations, not packet I/O. Frame I/O is outside Link: [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns TUN/TAP packet and frame transmission.
+The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Linux exposes synchronous rtnetlink control; `RouteSocket::mtu`, `admin_up`, `carrier_up`, `set_mtu`, `set_mac_address` and `set_admin_up` observe or verify effective interface state. Linux reports carrier separately through `IFLA_CARRIER`; `None` means the kernel or driver omitted it. These are control-plane operations, not packet I/O. Frame I/O is outside Link: [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns TUN/TAP packet and frame transmission.
 
 ## 🧩 Architecture
 

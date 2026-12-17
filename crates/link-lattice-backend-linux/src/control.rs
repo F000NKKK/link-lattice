@@ -70,8 +70,11 @@ pub struct Link {
     pub name: String,
     /// `IFLA_MTU`.
     pub mtu: u32,
-    /// The raw `ifi_flags` (`IFF_*` bits).
+    /// The raw `ifi_flags` (`IFF_*` bits), including the administrative `IFF_UP` flag.
     pub flags: u32,
+    /// Kernel-reported carrier state (`IFLA_CARRIER`), independent of `IFF_UP`.
+    /// `None` means the kernel or driver did not report carrier state.
+    pub carrier_up: Option<bool>,
     /// The hardware address, or `None` when the link has none (a TUN
     /// interface's address length is zero, so the kernel sends no
     /// `IFLA_ADDRESS`).
@@ -201,6 +204,12 @@ impl RouteSocket {
     /// Observes the administrative UP flag, independently of carrier state.
     pub fn admin_up(&mut self, index: u32) -> Result<bool> {
         Ok(self.get_link(LinkQuery::Index(index))?.flags & libc::IFF_UP as u32 != 0)
+    }
+
+    /// Observes carrier state independently of the administrative UP flag.
+    /// Returns `None` when the kernel or driver does not report `IFLA_CARRIER`.
+    pub fn carrier_up(&mut self, index: u32) -> Result<Option<bool>> {
+        Ok(self.get_link(LinkQuery::Index(index))?.carrier_up)
     }
 
     /// Requests an administrative state change and verifies the effective flag.
@@ -513,11 +522,13 @@ fn nack(code: i32) -> io::Error {
 fn decode_link(message: LinkMessage) -> Result<Link> {
     let mut name = None;
     let mut mtu = None;
+    let mut carrier_up = None;
     let mut mac = None;
     for attribute in message.attributes {
         match attribute {
             LinkAttribute::IfName(value) => name = Some(value),
             LinkAttribute::Mtu(value) => mtu = Some(value),
+            LinkAttribute::Carrier(value) => carrier_up = Some(value != 0),
             LinkAttribute::Address(bytes) => {
                 mac = Some(MacAddress::from_slice(&bytes).ok_or_else(malformed)?);
             }
@@ -530,6 +541,7 @@ fn decode_link(message: LinkMessage) -> Result<Link> {
             name,
             mtu,
             flags: message.header.flags.bits(),
+            carrier_up,
             mac,
         }),
         _ => Err(malformed()),
@@ -548,6 +560,7 @@ mod tests {
     const IFLA_ADDRESS: u16 = 1;
     const IFLA_IFNAME: u16 = 3;
     const IFLA_MTU: u16 = 4;
+    const IFLA_CARRIER: u16 = 33;
     const REQUEST_ACK: u16 = 0x01 | 0x04;
     const IFF_UP: u32 = 0x1;
     const IFF_RUNNING: u32 = 0x40;
@@ -699,9 +712,33 @@ mod tests {
                 name: "tun0".to_owned(),
                 mtu: 1500,
                 flags: IFF_UP | IFF_RUNNING,
+                carrier_up: None,
                 mac: None,
             })
         );
+    }
+
+    #[test]
+    fn carrier_state_is_decoded_separately_from_administrative_state() {
+        for (sequence, carrier, expected) in [(21, 0u8, false), (22, 1u8, true)] {
+            let mut datagram = link_reply(
+                sequence,
+                ARPHRD_ETHER,
+                9,
+                IFF_UP,
+                &[
+                    nla(IFLA_IFNAME, b"eth-test\\0"),
+                    nla(IFLA_MTU, &1500u32.to_ne_bytes()),
+                    nla(IFLA_CARRIER, &[carrier]),
+                ],
+            );
+            datagram.extend_from_slice(&ack(sequence, 0, &[]));
+            let mut reply = Reply::default();
+            assert!(decode_datagram(&datagram, sequence, &mut reply).unwrap());
+            let link = reply.link.unwrap();
+            assert_ne!(link.flags & IFF_UP, 0);
+            assert_eq!(link.carrier_up, Some(expected));
+        }
     }
 
     #[test]

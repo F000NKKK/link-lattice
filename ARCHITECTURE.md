@@ -57,7 +57,7 @@ error rather than silently degrading.
 
 | Layer | Pure protocol crates | Backend boundary |
 | --- | --- | --- |
-| Link | Ethernet, VLAN, ARP | Native link control (MAC, MTU, administrative state); no frame I/O |
+| Link | Ethernet, VLAN, ARP | Native link control (MAC, MTU, administrative state; carrier read on Linux); no frame I/O |
 | IP | IPv4, IPv6, ICMPv4/v6, NDP | Raw packet I/O and optional userspace IP processing |
 | Transport | TCP, UDP, SCTP | Native sockets or userspace transport engines |
 | TLS | TLS, DTLS contracts and model | Verified cryptographic/session engines |
@@ -166,9 +166,11 @@ the named interface. The private getter still requires privileged macOS
 validation before release. No async runtime or shell fallback is introduced.
 
 Linux uses a namespace-bound `RouteSocket` for rtnetlink link observation and
-mutation, preserving kernel ACK/NACK, sequence checking and native errno.
-The shared route primitive also exposes MTU/admin changes for consumers;
-policy and lifecycle remain outside Link. Windows reads the effective address
+mutation, preserving kernel ACK/NACK, sequence checking and native errno. It
+reports `IFLA_CARRIER` separately from the administrative `IFF_UP` flag; the
+carrier value is optional when a kernel or driver omits it. The shared route
+primitive also exposes MTU/admin changes for consumers; policy and lifecycle
+remain outside Link. Windows reads the effective address
 by LUID via IP Helper. Persistent mutation is available only when the driver
 advertises NetworkAddress; SetupAPI restart is a separate explicit operation
 with GUID-based identity and effective-address verification. A failure after
@@ -195,8 +197,8 @@ revalidate each borrowed slice. Failure returns the original owner, and
 consuming an owned packet or frame returns the owner without allocating or
 copying. The standalone Materia integration tests check pool-slot identity
 and reclamation.
-Native link-control operations (MAC, MTU and administrative state) remain
-available independently of packet transport. Link does not advertise transport
+Native link-control operations (MAC, MTU and administrative state, plus
+optional Linux carrier observation) remain available independently of packet transport. Link does not advertise transport
 capabilities or create a separate I/O backend.
 
 ## Executable Link workspace boundaries
