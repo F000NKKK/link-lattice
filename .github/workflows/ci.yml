@@ -30,6 +30,23 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps
 
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Portable codec coverage
+        run: cargo llvm-cov --package link-lattice-model --package link-lattice-ethernet --fail-under-lines 95 --lcov --output-path lcov.info
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-link-coverage
+          path: lcov.info
+
   miri:
     runs-on: ubuntu-latest
     timeout-minutes: 20
