@@ -108,8 +108,8 @@ jobs:
           tool: cargo-fuzz
       - name: Fuzz Ethernet, VLAN and ARP decoding
         run: |
-          cargo fuzz run ethernet -- -max_total_time=60 -max_len=16384
-          cargo fuzz run arp -- -max_total_time=60 -max_len=4096
+          cargo fuzz run --target x86_64-unknown-linux-gnu ethernet -- -max_total_time=60 -max_len=16384
+          cargo fuzz run --target x86_64-unknown-linux-gnu arp -- -max_total_time=60 -max_len=4096
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
