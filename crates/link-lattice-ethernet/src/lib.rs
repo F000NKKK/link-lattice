@@ -343,6 +343,35 @@ mod tests {
     }
 
     #[test]
+    fn arbitrary_frame_inputs_preserve_borrowed_ranges() {
+        let mut state = 0x1234_5678u32;
+        let mut bytes = [0u8; 256];
+        for len in 0..=bytes.len() {
+            for _ in 0..32 {
+                for byte in &mut bytes[..len] {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    *byte = state as u8;
+                }
+                let input = &bytes[..len];
+                if let Ok(frame) = EthernetFrameRef::parse(input) {
+                    assert_eq!(frame.destination_bytes(), &input[..6]);
+                    assert_eq!(frame.source_bytes(), &input[6..12]);
+                    assert_eq!(frame.payload().as_ptr(), input[HEADER_LEN..].as_ptr());
+                    if let Ok(inner) = frame.encapsulated() {
+                        let count = inner.tags().len();
+                        let offset = HEADER_LEN + count * 4;
+                        assert_eq!(inner.payload(), &input[offset..]);
+                        assert_eq!(inner.payload().as_ptr(), input[offset..].as_ptr());
+                        assert!(!inner.ether_type().is_vlan());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rejects_invalid_headers() {
         assert!(matches!(
             EthernetFrameRef::parse(&[0; 13]),
