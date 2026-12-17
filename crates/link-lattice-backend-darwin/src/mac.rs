@@ -149,6 +149,33 @@ mod tests {
     }
 
     #[test]
+    fn sockaddr_decoder_checks_every_declared_length() {
+        let mut bytes = [0u8; 256];
+        bytes[1] = libc::AF_LINK as u8;
+        bytes[6] = 6;
+        for name_len in 0..=u8::MAX {
+            bytes[5] = name_len;
+            for declared in 0..=u8::MAX {
+                bytes[0] = declared;
+                let required = 14 + usize::from(name_len);
+                assert_eq!(
+                    mac_from_sockaddr_dl(&bytes).is_some(),
+                    usize::from(declared) >= required
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn control_descriptor_is_close_on_exec() {
+        let socket = control_socket().unwrap();
+        // SAFETY: socket owns a live descriptor and F_GETFD takes no pointer.
+        let flags = unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_GETFD) };
+        assert!(flags >= 0);
+        assert_ne!(flags & libc::FD_CLOEXEC, 0);
+    }
+
+    #[test]
     fn address_encoding_preserves_all_octets() {
         let mac = MacAddress::new([2, 0x80, 0xff, 0, 0x42, 0x99]);
         assert_eq!(decode(encode(mac)).unwrap(), mac);
