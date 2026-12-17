@@ -951,6 +951,23 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires an explicitly provisioned disposable Ethernet link and CAP_NET_ADMIN"]
+    fn real_admin_state_round_trip() {
+        let name = std::env::var("LATTICE_TEST_MAC_INTERFACE")
+            .expect("disposable interface name required");
+        let mut socket = RouteSocket::open().unwrap();
+        let link = socket.get_link(LinkQuery::Name(&name)).unwrap();
+        let before = socket.admin_up(link.index).unwrap();
+
+        socket.set_admin_up(link.index, !before).unwrap();
+        assert_eq!(socket.admin_up(link.index).unwrap(), !before);
+
+        socket.set_admin_up(link.index, before).unwrap();
+        assert_eq!(socket.admin_up(link.index).unwrap(), before);
+        assert_eq!(socket.get_link(LinkQuery::Index(link.index)).unwrap().name, name);
+    }
+
+    #[test]
     fn mtu_helper_matches_the_observed_loopback_link() {
         let mut socket = RouteSocket::open().unwrap();
         let link = socket.get_link(LinkQuery::Name("lo")).unwrap();
