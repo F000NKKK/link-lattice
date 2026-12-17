@@ -9,6 +9,6 @@ publish = false
 [dependencies]
 link-lattice-arp = { path = "../../crates/link-lattice-arp" }
 link-lattice-ethernet = { path = "../../crates/link-lattice-ethernet" }
-mem-materia = { version = "=0.3.0", default-features = false, features = ["native"] }
+mem-materia = { version = "=0.4.0", default-features = false, features = ["native"] }
 
-async-lattice = { version = "=0.3.0", default-features = false, features = ["materia-pool"] }
+async-lattice = { version = "=0.4.0", default-features = false, features = ["materia-pool"] }
