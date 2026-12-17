@@ -510,5 +510,9 @@ mod tests {
             mac_address(0).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+        assert_eq!(
+            carrier_up(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 }
