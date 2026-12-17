@@ -14,8 +14,9 @@ impl Capability {
     pub const MAC_READ: Self = Self(1 << 0);
     /// Request a change to the effective MAC address.
     pub const MAC_MUTATION: Self = Self(1 << 1);
-    /// Stage a persistent driver MAC configuration.
-    pub const MAC_CONFIGURATION: Self = Self(1 << 2);
+    /// Stage a persistent MAC configuration through a native mechanism.
+    /// This does not guarantee application or persistence on every device.
+    pub const MAC_PERSISTENT_CONFIGURATION: Self = Self(1 << 2);
     /// Read interface MTU.
     pub const MTU_READ: Self = Self(1 << 3);
     /// Request an interface MTU change.
@@ -59,7 +60,7 @@ mod capability_tests {
         let flags = [
             Capability::MAC_READ,
             Capability::MAC_MUTATION,
-            Capability::MAC_CONFIGURATION,
+            Capability::MAC_PERSISTENT_CONFIGURATION,
             Capability::MTU_READ,
             Capability::MTU_MUTATION,
             Capability::ADMIN_STATE,
