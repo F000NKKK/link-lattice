@@ -27,7 +27,7 @@ Typed link-layer protocols and replaceable frame I/O backends.
 | MAC addresses | Canonical typed model |
 | Ethernet II | Borrowed, mutable and owned frame views |
 | VLAN / QinQ | Borrowed stacked-tag traversal and in-place header encoding |
-| ARP | Borrowed Ethernet/IPv4 packet views and in-place encoding |
+| ARP | Borrowed and mutable Ethernet/IPv4 packet views; in-place encoding |
 | Native MAC management | Linux, Darwin and Windows providers |
 
 The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; native frame I/O remains planned.
@@ -42,6 +42,10 @@ Use `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` to validate a fram
 `EthernetFrame::from_owner(owner)` retains arbitrary byte storage without
 converting it to a vector. `view()` and `view_mut()` borrow it, while
 `destination_bytes()` and `source_bytes()` borrow the original MAC fields.
+
+Use `link_lattice::arp::ArpPacketRef::parse(&payload)` to inspect an ARP packet,
+`ArpPacketMut::parse(&mut payload)` to update its address fields in place, or
+`encode_packet()` to serialize into caller-owned storage.
 
 Provider implementations now declare `type Set = Capability` using the shared
 Cap Potentia trait. `Capability::require` retains its typed error and is no longer
