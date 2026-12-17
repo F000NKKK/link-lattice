@@ -91,6 +91,28 @@ mod tests {
     }
 
     #[test]
+    fn interface_policy_covers_every_first_octet() {
+        for first in 0..=u8::MAX {
+            let address = MacAddress::new([first, 0, 0, 0, 0, 1]);
+            assert_eq!(address.is_interface_address(), first % 2 == 0);
+        }
+    }
+
+    #[test]
+    fn every_octet_contributes_to_nonzero_address() {
+        for index in 0..6 {
+            for value in 1..=u8::MAX {
+                let mut octets = [0; 6];
+                octets[index] = value;
+                let address = MacAddress::new(octets);
+                assert_eq!(address.is_interface_address(), index != 0 || value % 2 == 0);
+                assert_eq!(MacAddress::from_slice(&octets), Some(address));
+                assert_eq!(address.octets(), octets);
+            }
+        }
+    }
+
+    #[test]
     fn octets_round_trip() {
         let octets = [0xff; 6];
         let mac = MacAddress::new(octets);
