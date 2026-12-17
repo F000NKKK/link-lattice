@@ -1022,9 +1022,7 @@ mod tests {
     #[test]
     fn zero_mtu_is_rejected_by_low_level_change_before_kernel_io() {
         let mut socket = RouteSocket::open().unwrap();
-        let error = socket
-            .set_link(u32::MAX, LinkChange::Mtu(0))
-            .unwrap_err();
+        let error = socket.set_link(u32::MAX, LinkChange::Mtu(0)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(error.to_string(), "MTU must be nonzero");
         assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
