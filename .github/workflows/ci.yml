@@ -24,6 +24,16 @@ jobs:
             exit 1
           fi
           cargo test -p link-lattice-ethernet --no-default-features
+      - name: Verify standalone ARP codec
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo tree -p link-lattice-arp -e normal --prefix none --format '{p}' > arp-dependencies.txt
+          if grep -q '^cap-potentia-core v' arp-dependencies.txt; then
+            cat arp-dependencies.txt
+            exit 1
+          fi
+          cargo test -p link-lattice-arp --no-default-features
 
   test:
     strategy:

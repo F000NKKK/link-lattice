@@ -17,6 +17,7 @@ macos = ["dep:link-lattice-backend-darwin"]
 [dependencies]
 link-lattice-model = { workspace = true, features = ["capabilities"] }
 link-lattice-ethernet.workspace = true
+link-lattice-arp.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 link-lattice-backend-linux = { workspace = true, optional = true }

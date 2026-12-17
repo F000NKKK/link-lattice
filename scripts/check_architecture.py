@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FACADE = "link-lattice"
 MODEL = FACADE + "-model"
 CODEC = FACADE + "-ethernet"
+ARP = FACADE + "-arp"
 LINUX = FACADE + "-backend-linux"
 DARWIN = FACADE + "-backend-darwin"
 WINDOWS = FACADE + "-backend-windows"
@@ -24,10 +25,11 @@ NETLINK = {"netlink-packet-core", "netlink-packet-route", "netlink-sys"}
 POLICY = {
     MODEL: {(CAPABILITY_ENGINE, None, True)},
     CODEC: {(MODEL, None, False)},
+    ARP: {(MODEL, None, False)},
     LINUX: {(name, TARGETS[LINUX], False) for name in NETLINK | {MODEL, "libc"}},
     DARWIN: {(name, TARGETS[DARWIN], False) for name in (MODEL, "libc")},
     WINDOWS: {(name, TARGETS[WINDOWS], False) for name in (MODEL, "windows-sys")},
-    FACADE: {(MODEL, None, False), (CODEC, None, False),
+    FACADE: {(MODEL, None, False), (CODEC, None, False), (ARP, None, False),
              *((name, cfg, True) for name, cfg in TARGETS.items())},
 }
 FEATURES = {
@@ -48,7 +50,7 @@ DEP_FEATURES = {
 }
 NO_DEFAULTS = (
     {(LINUX, name) for name in NETLINK}
-    | {(name, MODEL) for name in (FACADE, CODEC, LINUX, DARWIN, WINDOWS)}
+    | {(name, MODEL) for name in (FACADE, CODEC, ARP, LINUX, DARWIN, WINDOWS)}
     | {(MODEL, CAPABILITY_ENGINE)}
 )
 
@@ -162,6 +164,10 @@ class BoundaryTests(unittest.TestCase):
 
     def test_codec_cannot_enable_capability_engine(self):
         self.dependency(CODEC, MODEL)["features"] = ["capabilities"]
+        self.assertTrue(any("unexpected feature requests" in e for e in violations(self.data)))
+
+    def test_arp_cannot_enable_capability_engine(self):
+        self.dependency(ARP, MODEL)["features"] = ["capabilities"]
         self.assertTrue(any("unexpected feature requests" in e for e in violations(self.data)))
 
     def test_codec_reverse_edge(self):

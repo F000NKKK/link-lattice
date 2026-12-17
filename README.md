@@ -26,10 +26,11 @@ Typed link-layer protocols and replaceable frame I/O backends.
 |---|---|
 | MAC addresses | Canonical typed model |
 | Ethernet II | Borrowed, mutable and owned frame views |
-| VLAN / QinQ | Borrowed stacked-tag traversal |
+| VLAN / QinQ | Borrowed stacked-tag traversal and in-place header encoding |
+| ARP | Borrowed Ethernet/IPv4 packet views and in-place encoding |
 | Native MAC management | Linux, Darwin and Windows providers |
 
-The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; ARP and native frame I/O remain planned.
+The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Privileged validation remains pending; native frame I/O remains planned.
 
 ## 🧩 Architecture
 

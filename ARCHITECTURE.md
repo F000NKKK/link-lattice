@@ -180,12 +180,12 @@ leave a persistent override on failure, so the fixture must be disposable.
 
 ## Executable Link workspace boundaries
 
-The six-crate Link workspace is checked by [scripts/check_architecture.py](scripts/check_architecture.py).
+The seven-crate Link workspace is checked by [scripts/check_architecture.py](scripts/check_architecture.py).
 Model exposes the Cap Potentia Core capability contracts via its default
-`capabilities` feature. Ethernet depends on Model with defaults disabled,
-so its standalone graph remains dependency-free outside Link. The Linux,
+`capabilities` feature. Ethernet and ARP depend on Model with defaults disabled,
+so their standalone graphs remain dependency-free outside Link. The Linux,
 Darwin and Windows backends depend on Model and their own target-specific
-system bindings. The facade uses Model and Ethernet unconditionally and
+system bindings. The facade uses Model, Ethernet and ARP unconditionally and
 selects only the matching optional native provider. Default features are
 empty. The checker verifies declared edges, target predicates, dependency
 feature requests, default-feature policy and internal package identity;

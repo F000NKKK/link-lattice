@@ -1,0 +1,234 @@
+//! Allocation-free ARP wire codec for Ethernet and IPv4.
+//!
+//! No neighbor cache, interface policy or network I/O is performed.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+use link_lattice_model::MacAddress;
+
+/// Length of an Ethernet/IPv4 ARP packet, excluding Ethernet padding.
+pub const PACKET_LEN: usize = 28;
+
+/// ARP operation code, preserving unknown wire values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Operation(u16);
+
+impl Operation {
+    /// Address resolution request.
+    pub const REQUEST: Self = Self(1);
+    /// Address resolution reply.
+    pub const REPLY: Self = Self(2);
+
+    /// Constructs an operation from its wire value in host byte order.
+    pub const fn new(value: u16) -> Self {
+        Self(value)
+    }
+
+    /// Returns the original operation code.
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+}
+
+/// ARP decoding or encoding failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PacketError {
+    /// The input or destination buffer is incomplete.
+    Truncated,
+    /// Hardware type, protocol type or address lengths do not match Ethernet/IPv4.
+    UnsupportedFormat,
+}
+
+impl core::fmt::Display for PacketError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Truncated => f.write_str("truncated ARP packet"),
+            Self::UnsupportedFormat => f.write_str("unsupported ARP address format"),
+        }
+    }
+}
+
+impl core::error::Error for PacketError {}
+
+/// ARP packet borrowing the original Ethernet/IPv4 address fields.
+///
+/// Bytes after the 28-byte packet are treated as padding. Operation codes and
+/// address values are preserved without applying neighbor discovery policy.
+#[derive(Debug, Clone, Copy)]
+pub struct ArpPacketRef<'a> {
+    packet: &'a [u8; PACKET_LEN],
+    padding: &'a [u8],
+}
+
+impl<'a> ArpPacketRef<'a> {
+    /// Validates the address format and minimum packet length.
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, PacketError> {
+        let header = bytes.get(..8).ok_or(PacketError::Truncated)?;
+        if header[..6] != [0, 1, 8, 0, 6, 4] {
+            return Err(PacketError::UnsupportedFormat);
+        }
+        let (packet, padding) = bytes
+            .split_first_chunk::<PACKET_LEN>()
+            .ok_or(PacketError::Truncated)?;
+        Ok(Self { packet, padding })
+    }
+
+    /// Operation code in host byte order.
+    pub fn operation(&self) -> Operation {
+        Operation::new(u16::from_be_bytes([self.packet[6], self.packet[7]]))
+    }
+
+    /// Borrows the sender hardware address.
+    pub fn sender_mac_bytes(&self) -> &'a [u8; 6] {
+        self.packet[8..14].try_into().expect("fixed packet layout")
+    }
+
+    /// Sender hardware address as a canonical Link value.
+    pub fn sender_mac(&self) -> MacAddress {
+        MacAddress::new(*self.sender_mac_bytes())
+    }
+
+    /// Borrows the sender IPv4 wire octets.
+    pub fn sender_ip_bytes(&self) -> &'a [u8; 4] {
+        self.packet[14..18].try_into().expect("fixed packet layout")
+    }
+
+    /// Borrows the target hardware address.
+    pub fn target_mac_bytes(&self) -> &'a [u8; 6] {
+        self.packet[18..24].try_into().expect("fixed packet layout")
+    }
+
+    /// Target hardware address as a canonical Link value.
+    pub fn target_mac(&self) -> MacAddress {
+        MacAddress::new(*self.target_mac_bytes())
+    }
+
+    /// Borrows the target IPv4 wire octets.
+    pub fn target_ip_bytes(&self) -> &'a [u8; 4] {
+        self.packet[24..28].try_into().expect("fixed packet layout")
+    }
+
+    /// Borrows the complete packet without padding.
+    pub fn as_bytes(&self) -> &'a [u8; PACKET_LEN] {
+        self.packet
+    }
+
+    /// Borrows trailing bytes (typically Ethernet padding).
+    pub fn padding(&self) -> &'a [u8] {
+        self.padding
+    }
+}
+
+/// Encodes an Ethernet/IPv4 ARP packet into caller-owned storage.
+///
+/// Returns the untouched remainder of the buffer. A short buffer is not
+/// modified. IPv4 addresses are wire octets, not a second canonical IP type.
+pub fn encode_packet(
+    bytes: &mut [u8],
+    operation: Operation,
+    sender_mac: MacAddress,
+    sender_ip: [u8; 4],
+    target_mac: MacAddress,
+    target_ip: [u8; 4],
+) -> Result<&mut [u8], PacketError> {
+    let (packet, remainder) = bytes
+        .split_first_chunk_mut::<PACKET_LEN>()
+        .ok_or(PacketError::Truncated)?;
+    packet[..6].copy_from_slice(&[0, 1, 8, 0, 6, 4]);
+    packet[6..8].copy_from_slice(&operation.get().to_be_bytes());
+    packet[8..14].copy_from_slice(&sender_mac.octets());
+    packet[14..18].copy_from_slice(&sender_ip);
+    packet[18..24].copy_from_slice(&target_mac.octets());
+    packet[24..28].copy_from_slice(&target_ip);
+    Ok(remainder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static REQUEST: [u8; PACKET_LEN] = [
+        0, 1, 8, 0, 6, 4, 0, 1, 2, 0, 0, 0, 0, 1, 192, 0, 2, 1, 0, 0, 0, 0, 0, 0, 192, 0, 2, 2,
+    ];
+
+    #[test]
+    fn known_request_borrows_original_fields() {
+        let packet = ArpPacketRef::parse(&REQUEST).unwrap();
+        assert_eq!(packet.operation(), Operation::REQUEST);
+        assert_eq!(packet.sender_mac(), MacAddress::new([2, 0, 0, 0, 0, 1]));
+        assert_eq!(packet.target_mac(), MacAddress::new([0; 6]));
+        assert_eq!(packet.sender_ip_bytes(), &[192, 0, 2, 1]);
+        assert_eq!(packet.target_ip_bytes(), &[192, 0, 2, 2]);
+        assert_eq!(packet.sender_mac_bytes().as_ptr(), REQUEST[8..].as_ptr());
+        assert_eq!(packet.sender_ip_bytes().as_ptr(), REQUEST[14..].as_ptr());
+        assert_eq!(packet.target_mac_bytes().as_ptr(), REQUEST[18..].as_ptr());
+        assert_eq!(packet.target_ip_bytes().as_ptr(), REQUEST[24..].as_ptr());
+        assert!(packet.padding().is_empty());
+    }
+
+    #[test]
+    fn rejects_every_truncated_prefix_and_unsupported_format() {
+        for len in 0..PACKET_LEN {
+            assert!(matches!(
+                ArpPacketRef::parse(&REQUEST[..len]),
+                Err(PacketError::Truncated)
+            ));
+        }
+        for index in 0..6 {
+            let mut bytes = REQUEST;
+            bytes[index] ^= 1;
+            assert!(matches!(
+                ArpPacketRef::parse(&bytes),
+                Err(PacketError::UnsupportedFormat)
+            ));
+        }
+    }
+
+    #[test]
+    fn encode_preserves_padding_and_unknown_operations() {
+        for operation in [
+            Operation::REQUEST,
+            Operation::REPLY,
+            Operation::new(0xffff),
+        ] {
+            let mut bytes = [0xa5; 46];
+            let base = bytes.as_ptr();
+            let padding = encode_packet(
+                &mut bytes,
+                operation,
+                MacAddress::new([2, 0, 0, 0, 0, 1]),
+                [192, 0, 2, 1],
+                MacAddress::new([0; 6]),
+                [192, 0, 2, 2],
+            )
+            .unwrap();
+            assert_eq!(padding.as_ptr(), base.wrapping_add(PACKET_LEN));
+            assert_eq!(padding, &[0xa5; 18]);
+            let packet = ArpPacketRef::parse(&bytes).unwrap();
+            assert_eq!(packet.operation(), operation);
+            assert_eq!(packet.padding(), &[0xa5; 18]);
+            if operation == Operation::REQUEST {
+                assert_eq!(packet.as_bytes(), &REQUEST);
+            }
+        }
+    }
+
+    #[test]
+    fn short_output_is_unchanged() {
+        let mut bytes = [0xa5; PACKET_LEN];
+        for len in 0..PACKET_LEN {
+            assert_eq!(
+                encode_packet(
+                    &mut bytes[..len],
+                    Operation::REPLY,
+                    MacAddress::new([1; 6]),
+                    [1; 4],
+                    MacAddress::new([2; 6]),
+                    [2; 4],
+                ),
+                Err(PacketError::Truncated)
+            );
+            assert_eq!(bytes, [0xa5; PACKET_LEN]);
+        }
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "link-lattice-arp"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Borrowed Ethernet/IPv4 ARP packets for Lattice."
+
+[dependencies]
+link-lattice-model.workspace = true
