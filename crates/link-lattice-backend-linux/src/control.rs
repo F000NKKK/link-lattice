@@ -23,7 +23,7 @@
 //! device moves to another namespace or is deleted, the kernel answers
 //! `ENODEV`, preserved as a raw OS error.
 
-use std::io;
+use std::{io, os::fd::AsRawFd, time::Duration};
 
 use link_lattice_model::MacAddress;
 use netlink_packet_core::{
@@ -89,7 +89,31 @@ impl RouteSocket {
     /// change the diagnostic payload of `NLMSG_ERROR`, never its errno, so a
     /// kernel that refuses either option is still usable.
     pub fn open() -> Result<Self> {
+        Self::open_with_timeout(Duration::from_secs(5))
+    }
+
+    /// Opens a control socket with a finite per-system-call send and receive timeout.
+    ///
+    /// A timeout does not imply that a requested mutation was not applied.
+    /// The caller must observe the effective state before retrying a mutation.
+    pub fn open_with_timeout(timeout: Duration) -> Result<Self> {
+        let timeout = socket_timeout(timeout)?;
         let socket = syscall(|| Socket::new(NETLINK_ROUTE))?;
+        for option in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
+            // SAFETY: socket is live and timeout is an initialized timeval.
+            let result = unsafe {
+                libc::setsockopt(
+                    socket.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    option,
+                    (&timeout as *const libc::timeval).cast(),
+                    std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+                )
+            };
+            if result < 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
         // Connecting to the kernel's address (port 0) autobinds the socket
         // and makes the kernel refuse unicasts to it from any other port.
         syscall(|| socket.connect(&SocketAddr::new(0, 0)))?;
@@ -214,6 +238,19 @@ impl RouteSocket {
             }
         }
     }
+}
+
+fn socket_timeout(timeout: Duration) -> Result<libc::timeval> {
+    if timeout.is_zero() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "zero socket timeout"));
+    }
+    let micros = timeout.as_micros().max(1);
+    let seconds = libc::time_t::try_from(micros / 1_000_000)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "socket timeout overflow"))?;
+    Ok(libc::timeval {
+        tv_sec: seconds,
+        tv_usec: (micros % 1_000_000) as libc::suseconds_t,
+    })
 }
 
 // Bound control-plane allocation independently of the kernel-reported length.
@@ -617,6 +654,15 @@ mod tests {
         assert!(!decode_datagram(&datagram, 9, &mut reply).unwrap());
         assert!(reply.link.is_none());
         assert!(decode_datagram(&ack(9, 0, &[]), 9, &mut reply).unwrap());
+    }
+
+    #[test]
+    fn socket_timeout_never_disables_deadline_by_rounding() {
+        assert!(socket_timeout(Duration::ZERO).is_err());
+        let tiny = socket_timeout(Duration::from_nanos(1)).unwrap();
+        assert_eq!((tiny.tv_sec, tiny.tv_usec), (0, 1));
+        let normal = socket_timeout(Duration::from_millis(1500)).unwrap();
+        assert_eq!((normal.tv_sec, normal.tv_usec), (1, 500_000));
     }
 
     #[test]
