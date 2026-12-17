@@ -83,6 +83,39 @@ fn encode(mac: MacAddress) -> libc::sockaddr {
     address
 }
 
+/// Reads the configured interface MTU in bytes.
+pub fn mtu(name: &str) -> io::Result<u32> {
+    let mut req = request(name)?;
+    let socket = control_socket()?;
+    // SAFETY: the live descriptor and writable ifreq match SIOCGIFMTU.
+    if unsafe { libc::ioctl(socket.as_raw_fd(), libc::SIOCGIFMTU, &mut req) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful SIOCGIFMTU initialized the MTU union member.
+    u32::try_from(unsafe { req.ifr_ifru.ifru_mtu })
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+/// Changes the interface MTU without changing administrative state.
+pub fn set_mtu(name: &str, mtu: u32) -> io::Result<()> {
+    let mut req = request(name)?;
+    let mtu = native_mtu(mtu)?;
+    req.ifr_ifru.ifru_mtu = mtu;
+    let socket = control_socket()?;
+    // SAFETY: the live descriptor and initialized ifreq match SIOCSIFMTU.
+    if unsafe { libc::ioctl(socket.as_raw_fd(), libc::SIOCSIFMTU, &req) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn native_mtu(mtu: u32) -> io::Result<libc::c_int> {
+    if mtu == 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    libc::c_int::try_from(mtu).map_err(|_| io::ErrorKind::InvalidInput.into())
+}
+
 /// Reads the six-byte address of an existing named interface.
 ///
 /// Uses XNU's private-header SIOCGIFLLADDR; unsupported kernels and other
@@ -122,6 +155,22 @@ pub fn set_mac_address(name: &str, mac: MacAddress) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mtu_validation_rejects_unrepresentable_values() {
+        assert!(native_mtu(0).is_err());
+        assert!(native_mtu(u32::MAX).is_err());
+        assert_eq!(native_mtu(1500).unwrap(), 1500);
+        assert_eq!(
+            native_mtu(libc::c_int::MAX as u32).unwrap(),
+            libc::c_int::MAX
+        );
+    }
+
+    #[test]
+    fn loopback_mtu_is_readable() {
+        assert!(mtu("lo0").unwrap() > 0);
+    }
 
     #[test]
     fn variable_length_link_addresses_respect_declared_bounds() {
