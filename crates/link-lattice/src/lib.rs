@@ -44,9 +44,7 @@ impl core::error::Error for ArpFrameError {}
 pub fn parse_arp<'a>(
     frame: &ethernet::EthernetFrameRef<'a>,
 ) -> Result<arp::ArpPacketRef<'a>, ArpFrameError> {
-    let payload = frame
-        .encapsulated()
-        .map_err(ArpFrameError::Ethernet)?;
+    let payload = frame.encapsulated().map_err(ArpFrameError::Ethernet)?;
     if payload.ether_type() != ethernet::EtherType::ARP {
         return Err(ArpFrameError::NotArp);
     }
