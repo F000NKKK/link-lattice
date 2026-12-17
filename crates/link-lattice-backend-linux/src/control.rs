@@ -938,15 +938,24 @@ mod tests {
     fn admin_state_helper_matches_the_observed_loopback_flags() {
         let mut socket = RouteSocket::open().unwrap();
         let link = socket.get_link(LinkQuery::Name("lo")).unwrap();
-        assert_eq!(socket.admin_up(link.index).unwrap(), link.flags & libc::IFF_UP as u32 != 0);
+        assert_eq!(
+            socket.admin_up(link.index).unwrap(),
+            link.flags & libc::IFF_UP as u32 != 0
+        );
         assert!(socket.admin_up(link.index).unwrap());
     }
 
     #[test]
     fn admin_state_rejects_zero_index_before_kernel_io() {
         let mut socket = RouteSocket::open().unwrap();
-        assert_eq!(socket.admin_up(0).unwrap_err().kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(socket.set_admin_up(0, false).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            socket.admin_up(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            socket.set_admin_up(0, false).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
     }
 
