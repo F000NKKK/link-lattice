@@ -133,10 +133,7 @@ impl FrameSocket {
     ///
     /// protocol is expressed in host byte order. Zero is rejected because it
     /// would create a socket that receives no protocol traffic.
-    pub fn open_index_with_protocol(
-        interface_index: u32,
-        protocol: u16,
-    ) -> io::Result<Self> {
+    pub fn open_index_with_protocol(interface_index: u32, protocol: u16) -> io::Result<Self> {
         if protocol == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
