@@ -143,6 +143,66 @@ pub fn encode_packet(
     Ok(remainder)
 }
 
+/// Mutable ARP packet view preserving the Ethernet/IPv4 address format.
+///
+/// The packet and any trailing Ethernet padding remain in the caller's buffer.
+pub struct ArpPacketMut<'a> {
+    packet: &'a mut [u8; PACKET_LEN],
+    padding: &'a mut [u8],
+}
+
+impl<'a> ArpPacketMut<'a> {
+    /// Validates the address format before granting mutable access.
+    pub fn parse(bytes: &'a mut [u8]) -> Result<Self, PacketError> {
+        let header = bytes.get(..8).ok_or(PacketError::Truncated)?;
+        if header[..6] != [0, 1, 8, 0, 6, 4] {
+            return Err(PacketError::UnsupportedFormat);
+        }
+        let (packet, padding) = bytes
+            .split_first_chunk_mut::<PACKET_LEN>()
+            .ok_or(PacketError::Truncated)?;
+        Ok(Self { packet, padding })
+    }
+
+    /// Replaces the operation code without restricting unknown wire values.
+    pub fn set_operation(&mut self, operation: Operation) {
+        self.packet[6..8].copy_from_slice(&operation.get().to_be_bytes());
+    }
+
+    /// Replaces the sender hardware address in place.
+    pub fn set_sender_mac(&mut self, address: MacAddress) {
+        self.packet[8..14].copy_from_slice(&address.octets());
+    }
+
+    /// Replaces the sender IPv4 address in wire byte order.
+    pub fn set_sender_ip(&mut self, address: [u8; 4]) {
+        self.packet[14..18].copy_from_slice(&address);
+    }
+
+    /// Replaces the target hardware address in place.
+    pub fn set_target_mac(&mut self, address: MacAddress) {
+        self.packet[18..24].copy_from_slice(&address.octets());
+    }
+
+    /// Replaces the target IPv4 address in wire byte order.
+    pub fn set_target_ip(&mut self, address: [u8; 4]) {
+        self.packet[24..28].copy_from_slice(&address);
+    }
+
+    /// Mutably borrows trailing Ethernet padding without copying.
+    pub fn padding_mut(&mut self) -> &mut [u8] {
+        self.padding
+    }
+
+    /// Borrows the current packet fields without releasing the mutable view.
+    pub fn as_ref(&self) -> ArpPacketRef<'_> {
+        ArpPacketRef {
+            packet: &*self.packet,
+            padding: &*self.padding,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +267,52 @@ mod tests {
                 assert_eq!(packet.as_bytes(), &REQUEST);
             }
         }
+    }
+
+    #[test]
+    fn mutable_view_updates_fields_without_moving_storage() {
+        let mut bytes = [0xa5; PACKET_LEN + 4];
+        bytes[..PACKET_LEN].copy_from_slice(&REQUEST);
+        let base = bytes.as_ptr();
+        let mut packet = ArpPacketMut::parse(&mut bytes).unwrap();
+        packet.set_operation(Operation::REPLY);
+        packet.set_sender_mac(MacAddress::new([2, 4, 6, 8, 10, 12]));
+        packet.set_sender_ip([198, 51, 100, 1]);
+        packet.set_target_mac(MacAddress::new([1, 3, 5, 7, 9, 11]));
+        packet.set_target_ip([198, 51, 100, 2]);
+        packet.padding_mut()[0] = 42;
+
+        let view = packet.as_ref();
+        assert_eq!(view.as_bytes().as_ptr(), base);
+        assert_eq!(view.operation(), Operation::REPLY);
+        assert_eq!(view.sender_mac(), MacAddress::new([2, 4, 6, 8, 10, 12]));
+        assert_eq!(view.sender_ip_bytes(), &[198, 51, 100, 1]);
+        assert_eq!(view.target_mac(), MacAddress::new([1, 3, 5, 7, 9, 11]));
+        assert_eq!(view.target_ip_bytes(), &[198, 51, 100, 2]);
+        assert_eq!(view.padding(), &[42, 0xa5, 0xa5, 0xa5]);
+        assert_eq!(view.padding().as_ptr(), base.wrapping_add(PACKET_LEN));
+    }
+
+    #[test]
+    fn mutable_view_rejects_invalid_input_without_mutation() {
+        for len in 0..PACKET_LEN {
+            let mut bytes = REQUEST[..len].to_vec();
+            let original = bytes.clone();
+            assert!(matches!(
+                ArpPacketMut::parse(&mut bytes),
+                Err(PacketError::Truncated)
+            ));
+            assert_eq!(bytes, original);
+        }
+
+        let mut bytes = REQUEST;
+        bytes[0] ^= 1;
+        let original = bytes;
+        assert!(matches!(
+            ArpPacketMut::parse(&mut bytes),
+            Err(PacketError::UnsupportedFormat)
+        ));
+        assert_eq!(bytes, original);
     }
 
     #[test]
