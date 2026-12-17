@@ -30,6 +30,19 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps
 
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100"
+      - name: Check minimum supported Rust
+        run: cargo check --workspace --all-features
+      - name: Verify workspace package contents
+        run: cargo package --workspace --list
+
   privileged-mac:
     strategy:
       fail-fast: false
