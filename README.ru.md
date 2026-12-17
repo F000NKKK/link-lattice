@@ -45,7 +45,8 @@
 
 `link_lattice::arp::ArpPacketRef::parse(&payload)` разбирает ARP-пакет,
 `ArpPacketMut::parse(&mut payload)` позволяет менять его адресные поля на месте,
-а `encode_packet()` записывает пакет в предоставленный буфер.
+а `encode_packet()` записывает пакет в предоставленный буфер. Функция фасада
+`link_lattice::parse_arp(&frame)` разбирает ARP внутри Ethernet/VLAN-кадра.
 
 Реализации общего трейта провайдера указывают `type Set = Capability`.
 `Capability::require` возвращает типизированную ошибку, но больше не `const`.

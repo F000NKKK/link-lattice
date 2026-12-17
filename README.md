@@ -45,7 +45,8 @@ converting it to a vector. `view()` and `view_mut()` borrow it, while
 
 Use `link_lattice::arp::ArpPacketRef::parse(&payload)` to inspect an ARP packet,
 `ArpPacketMut::parse(&mut payload)` to update its address fields in place, or
-`encode_packet()` to serialize into caller-owned storage.
+`encode_packet()` to serialize into caller-owned storage. The facade's
+`link_lattice::parse_arp(&frame)` also decodes ARP through Ethernet/VLAN frames.
 
 Provider implementations now declare `type Set = Capability` using the shared
 Cap Potentia trait. `Capability::require` retains its typed error and is no longer
