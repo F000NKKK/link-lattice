@@ -187,6 +187,32 @@ impl RouteSocket {
             .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no six-byte address"))
     }
 
+    /// Observes the effective MTU of an existing interface.
+    pub fn mtu(&mut self, index: u32) -> Result<u32> {
+        Ok(self.get_link(LinkQuery::Index(index))?.mtu)
+    }
+
+    /// Requests an MTU change and verifies the effective value by index.
+    ///
+    /// The interface's administrative state is not changed implicitly.
+    pub fn set_mtu(&mut self, index: u32, mtu: u32) -> Result<()> {
+        if mtu == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "MTU must be nonzero",
+            ));
+        }
+        self.get_link(LinkQuery::Index(index))?;
+        self.set_link(index, LinkChange::Mtu(mtu))?;
+        if self.mtu(index)? != mtu {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "driver did not apply the requested MTU",
+            ));
+        }
+        Ok(())
+    }
+
     /// Requests a MAC change and verifies the effective address by index.
     /// No implicit administrative-state changes are performed.
     pub fn set_mac_address(&mut self, index: u32, mac: MacAddress) -> Result<()> {
