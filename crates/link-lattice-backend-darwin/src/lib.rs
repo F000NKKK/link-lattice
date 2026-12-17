@@ -1,11 +1,11 @@
 //! Native Darwin MAC observation and mutation for existing Ethernet interfaces.
-//! Interface creation, ownership, and administrative state remain with callers.
+//! Interface creation and ownership remain with callers.
 #![warn(missing_docs)]
 
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{mac_address, mac_from_sockaddr_dl, mtu, set_mac_address, set_mtu};
+pub use mac::{admin_up, mac_address, mac_from_sockaddr_dl, mtu, set_admin_up, set_mac_address, set_mtu};
 
 #[cfg(target_os = "macos")]
 use link_lattice_model::{Capability, CapabilityProvider};
@@ -23,6 +23,7 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MAC_MUTATION)
             .union(Capability::MTU_READ)
             .union(Capability::MTU_MUTATION)
+            .union(Capability::ADMIN_STATE)
     }
 }
 
@@ -38,6 +39,6 @@ mod capability_tests {
         assert!(!backend.supports(Capability::MAC_CONFIGURATION));
         assert!(backend.supports(Capability::MTU_READ));
         assert!(backend.supports(Capability::MTU_MUTATION));
-        assert!(!backend.supports(Capability::ADMIN_STATE));
+        assert!(backend.supports(Capability::ADMIN_STATE));
     }
 }
