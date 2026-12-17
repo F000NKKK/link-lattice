@@ -6,8 +6,7 @@
 
 use std::{
     ffi::CString,
-    io,
-    mem,
+    io, mem,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
 };
 
@@ -333,26 +332,29 @@ mod tests {
     #[ignore = "requires CAP_NET_RAW and a disposable interface from LATTICE_TEST_FRAME_INTERFACE"]
     fn real_packet_round_trip() {
         let interface = std::env::var("LATTICE_TEST_FRAME_INTERFACE")
-            .expect("CI supplies a disposable Ethernet interface");
-        let socket = FrameSocket::open(&interface).unwrap();
+            .expect("CI supplies a disposable Ethernet receive interface");
+        let send_interface = std::env::var("LATTICE_TEST_FRAME_SEND_INTERFACE")
+            .expect("CI supplies a disposable Ethernet send interface");
+        let receiver = FrameSocket::open(&interface).unwrap();
+        let sender = FrameSocket::open(&send_interface).unwrap();
         let mut frame = [0u8; 60];
         frame[..6].fill(0xff);
         frame[6..12].copy_from_slice(&[0x02, 0, 0, 0, 0, 1]);
         frame[12..14].copy_from_slice(&0x88b5u16.to_be_bytes());
         frame[14..].fill(0x5a);
 
-        assert_eq!(socket.try_send(&frame).unwrap(), frame.len());
+        assert_eq!(sender.try_send(&frame).unwrap(), frame.len());
 
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut received = [0u8; 2048];
         while Instant::now() < deadline {
-            match socket.try_receive(&mut received) {
+            match receiver.try_receive(&mut received) {
                 Ok(packet)
                     if !packet.truncated
                         && packet.len == frame.len()
-                        && packet.metadata.interface_index == socket.interface_index()
+                        && packet.metadata.interface_index == receiver.interface_index()
                         && packet.metadata.protocol == 0x88b5
-                        && packet.metadata.packet_type == PacketType::Outgoing
+                        && packet.metadata.packet_type == PacketType::Broadcast
                         && received[..frame.len()] == frame =>
                 {
                     return;
