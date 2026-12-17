@@ -115,9 +115,49 @@ pub trait CapabilityProvider {
     }
 }
 
+/// Explicitly opt-in alternatives with weaker guarantees than native capabilities.
+///
+/// No alternatives are currently implemented. This set is deliberately
+/// independent of Capability; discovering an addition never activates it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Addition(u32);
+
+impl Addition {
+    /// No available alternatives.
+    pub const fn empty() -> Self {
+        Self(0)
+    }
+
+    /// Whether every requested alternative is available.
+    pub const fn contains(self, requested: Self) -> bool {
+        self.0 & requested.0 == requested.0
+    }
+
+    /// Whether no alternatives are available.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// Discovers explicitly opt-in alternatives without activating them.
+pub trait AdditionProvider {
+    /// Returns implemented alternatives, or none by default.
+    fn additions(&self) -> Addition {
+        Addition::empty()
+    }
+}
+
 #[cfg(test)]
 mod capability_tests {
     use super::*;
+
+    #[test]
+    fn default_provider_does_not_advertise_alternatives() {
+        struct NativeOnly;
+        impl AdditionProvider for NativeOnly {}
+        assert!(NativeOnly.additions().is_empty());
+        assert_eq!(NativeOnly.additions(), Addition::empty());
+    }
 
     #[test]
     fn requirement_reports_only_missing_flags() {
