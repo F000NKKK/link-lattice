@@ -5,7 +5,10 @@ use windows_sys::{
         Devices::DeviceAndDriverInstallation::*,
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, INVALID_HANDLE_VALUE},
         NetworkManagement::{
-            IpHelper::{ConvertInterfaceGuidToLuid, GetIfEntry2, MIB_IF_ROW2},
+            IpHelper::{
+                ConvertInterfaceGuidToLuid, GetIfEntry, GetIfEntry2, MIB_IF_ROW2,
+                MIB_IFROW, MIB_IF_ADMIN_STATUS_DOWN, MIB_IF_ADMIN_STATUS_UP, SetIfEntry,
+            },
             Ndis::NET_LUID_LH,
         },
         System::Registry::*,
@@ -88,6 +91,36 @@ fn configured_address(mac: MacAddress) -> io::Result<Vec<u16>> {
 pub fn mac_address(luid: u64) -> io::Result<MacAddress> {
     let row = row(luid)?;
     decode(&row.PhysicalAddress, row.PhysicalAddressLength)
+}
+
+/// Reads the administrative state, independently of carrier state.
+pub fn admin_up(luid: u64) -> io::Result<bool> {
+    Ok(row(luid)?.AdminStatus as u32 == MIB_IF_ADMIN_STATUS_UP)
+}
+
+/// Requests administrative state and returns a fresh observed state.
+///
+/// The native write may have succeeded even if the subsequent read fails.
+pub fn set_admin_up(luid: u64, up: bool) -> io::Result<bool> {
+    let observed = row(luid)?;
+    // SAFETY: MIB_IFROW is zero-initializable.
+    let mut legacy: MIB_IFROW = unsafe { mem::zeroed() };
+    legacy.dwIndex = observed.InterfaceIndex;
+    // SAFETY: the writable row identifies an existing interface.
+    status(unsafe { GetIfEntry(&mut legacy) })?;
+    legacy.dwAdminStatus = if up {
+        MIB_IF_ADMIN_STATUS_UP
+    } else {
+        MIB_IF_ADMIN_STATUS_DOWN
+    };
+    // SAFETY: the initialized row remains live for the native call.
+    status(unsafe { SetIfEntry(&legacy) })?;
+    admin_up(luid)
+}
+
+/// Reads the interface MTU reported by IP Helper.
+pub fn mtu(luid: u64) -> io::Result<u32> {
+    Ok(row(luid)?.Mtu)
 }
 
 struct Devices(HDEVINFO);
