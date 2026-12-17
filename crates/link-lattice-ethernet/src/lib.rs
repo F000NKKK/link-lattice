@@ -140,7 +140,9 @@ pub fn encode_header<'a>(
     header[6..12].copy_from_slice(&source.octets());
     let fields = &mut header[12..];
     let (tag_fields, final_type) = fields.split_at_mut(tags.len() * 4);
-    for (field, tag) in tag_fields.chunks_exact_mut(4).zip(tags) {
+    let (tag_fields, remainder) = tag_fields.as_chunks_mut::<4>();
+    debug_assert!(remainder.is_empty());
+    for (field, tag) in tag_fields.iter_mut().zip(tags) {
         field[..2].copy_from_slice(&tag.kind.get().to_be_bytes());
         field[2..].copy_from_slice(&tag.control.to_be_bytes());
     }

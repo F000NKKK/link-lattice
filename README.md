@@ -54,4 +54,4 @@ cargo check --workspace
 cargo test --workspace
 ```
 
-See the architecture and repository CI for the supported feature matrix.
+See the architecture and repository CI for the supported feature matrix, including fuzzing of Ethernet/VLAN and ARP decoders.

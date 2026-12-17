@@ -103,9 +103,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
-      - uses: taiki-e/install-action@cargo-fuzz
-      - name: Fuzz Ethernet and VLAN decoding
-        run: cargo fuzz run ethernet -- -max_total_time=120 -max_len=16384
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Fuzz Ethernet, VLAN and ARP decoding
+        run: |
+          cargo fuzz run ethernet -- -max_total_time=60 -max_len=16384
+          cargo fuzz run arp -- -max_total_time=60 -max_len=4096
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -120,9 +124,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
-      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
       - name: Portable codec coverage
-        run: cargo llvm-cov --package link-lattice-model --package link-lattice-ethernet --fail-under-lines 95 --lcov --output-path lcov.info
+        run: cargo llvm-cov --package link-lattice-model --package link-lattice-ethernet --package link-lattice-arp --fail-under-lines 95 --lcov --output-path lcov.info
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -138,7 +144,7 @@ jobs:
         with:
           components: miri
       - name: Check portable link-layer memory invariants
-        run: cargo miri test -p link-lattice-model -p link-lattice-ethernet
+        run: cargo miri test -p link-lattice-model -p link-lattice-ethernet -p link-lattice-arp
 
   package:
     runs-on: ubuntu-latest

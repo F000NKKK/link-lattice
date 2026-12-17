@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 link-lattice-ethernet = { path = "../crates/link-lattice-ethernet" }
+link-lattice-arp = { path = "../crates/link-lattice-arp" }
 
 [workspace]
 members = ["."]
@@ -17,6 +18,13 @@ members = ["."]
 [[bin]]
 name = "ethernet"
 path = "fuzz_targets/ethernet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "arp"
+path = "fuzz_targets/arp.rs"
 test = false
 doc = false
 bench = false

@@ -186,11 +186,7 @@ mod tests {
 
     #[test]
     fn encode_preserves_padding_and_unknown_operations() {
-        for operation in [
-            Operation::REQUEST,
-            Operation::REPLY,
-            Operation::new(0xffff),
-        ] {
+        for operation in [Operation::REQUEST, Operation::REPLY, Operation::new(0xffff)] {
             let mut bytes = [0xa5; 46];
             let base = bytes.as_ptr();
             let padding = encode_packet(
