@@ -333,7 +333,10 @@ impl<B: AsRef<[u8]>> EthernetFrame<B> {
         }
     }
 
-    /// Borrows the frame without copying; revalidates the supplied view.
+    /// Borrows the frame without copying; validates the current slice.
+    ///
+    /// An owner may return a different slice on a later call. Cache the
+    /// validated reference within one borrow when reading multiple fields.
     pub fn view(&self) -> Result<EthernetFrameRef<'_>, FrameError> {
         EthernetFrameRef::parse(self.0.as_ref())
     }
@@ -345,7 +348,10 @@ impl<B: AsRef<[u8]>> EthernetFrame<B> {
 }
 
 impl<B: AsRef<[u8]> + AsMut<[u8]>> EthernetFrame<B> {
-    /// Mutably borrows the original frame after structural validation.
+    /// Mutably borrows the current slice after structural validation.
+    ///
+    /// A valid shared view does not certify the slice returned by `AsMut`.
+    /// Read through the resulting view or use its `as_ref` without revalidation.
     pub fn view_mut(&mut self) -> Result<EthernetFrameMut<'_>, FrameError> {
         EthernetFrameMut::parse(self.0.as_mut())
     }
@@ -599,8 +605,15 @@ mod tests {
         bytes[12..14].copy_from_slice(&EtherType::IPV4.get().to_be_bytes());
         let ptr = bytes.as_ptr();
         let mut frame = EthernetFrame::from_owner(bytes).unwrap();
-        frame.view_mut().unwrap().set_source(MacAddress::new([1; 6]));
-        frame.view_mut().unwrap().payload_mut().copy_from_slice(&[1, 2, 3]);
+        frame
+            .view_mut()
+            .unwrap()
+            .set_source(MacAddress::new([1; 6]));
+        frame
+            .view_mut()
+            .unwrap()
+            .payload_mut()
+            .copy_from_slice(&[1, 2, 3]);
         assert_eq!(frame.view().unwrap().source(), MacAddress::new([1; 6]));
         assert_eq!(frame.view().unwrap().payload(), &[1, 2, 3]);
         let bytes = frame.into_owner();

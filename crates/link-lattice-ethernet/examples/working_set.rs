@@ -22,10 +22,9 @@ fn main() {
                     for i in 0..iterations {
                         let index = i & (count - 1);
                         let offset = index * size;
-                        let frame = EthernetFrameRef::parse(black_box(
-                            &storage[offset..offset + size],
-                        ))
-                        .unwrap();
+                        let frame =
+                            EthernetFrameRef::parse(black_box(&storage[offset..offset + size]))
+                                .unwrap();
                         let inner = frame.encapsulated().unwrap();
                         black_box(frame.source());
                         black_box(frame.destination());

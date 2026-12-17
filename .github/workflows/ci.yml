@@ -46,6 +46,11 @@ jobs:
           rustc -Vv > throughput.txt
           lscpu >> throughput.txt
           cargo run --release -p link-lattice-ethernet --example throughput | tee -a throughput.txt
+      - name: Record isolated Ethernet header comparison
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo run --release --locked --manifest-path benchmarks/comparison/Cargo.toml | tee -a throughput.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -105,8 +110,8 @@ jobs:
           toolchain: "1.100"
       - name: Check minimum supported Rust
         run: cargo check --workspace --all-features
-      - name: Verify workspace package contents
-        run: cargo package --workspace --list
+      - name: Build and verify all workspace packages before publishing
+        run: cargo package --workspace --all-features
 
   privileged-mac:
     strategy:

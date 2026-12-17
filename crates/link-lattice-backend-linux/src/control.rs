@@ -240,7 +240,10 @@ impl RouteSocket {
                 self.timeout,
                 started,
                 libc::SO_RCVTIMEO,
-                || self.socket.recv_from(&mut self.datagram, libc::MSG_PEEK | libc::MSG_TRUNC),
+                || {
+                    self.socket
+                        .recv_from(&mut self.datagram, libc::MSG_PEEK | libc::MSG_TRUNC)
+                },
             )?;
             self.datagram.clear();
             if from.port_number() != 0 || size == 0 || size > MAX_DATAGRAM {
