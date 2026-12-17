@@ -108,7 +108,8 @@ impl<'a> EthernetFrameRef<'a> {
     /// Decodes stacked IEEE 802.1Q/802.1ad tags without copying.
     /// The original outer type and payload methods retain their semantics.
     pub fn encapsulated(&self) -> Result<EncapsulatedRef<'a>, FrameError> {
-        let mut kind = self.ether_type();
+        let outer_type = self.ether_type();
+        let mut kind = outer_type;
         let mut payload = self.payload();
         let original = payload;
         while kind.is_vlan() {
@@ -119,7 +120,7 @@ impl<'a> EthernetFrameRef<'a> {
         }
         let tag_bytes = &original[..original.len() - payload.len()];
         Ok(EncapsulatedRef {
-            outer_type: self.ether_type(),
+            outer_type,
             inner_type: kind,
             tag_bytes,
             payload,
@@ -369,6 +370,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn deep_vlan_stack_preserves_order_and_bounds() {
+        const TAGS: usize = 4096;
+        let mut bytes = vec![0; HEADER_LEN + TAGS * 4 + 1];
+        for index in 0..TAGS {
+            let start = 12 + index * 4;
+            let kind = if index % 2 == 0 { 0x88a8u16 } else { 0x8100u16 };
+            bytes[start..start + 2].copy_from_slice(&kind.to_be_bytes());
+            bytes[start + 2..start + 4].copy_from_slice(&(index as u16).to_be_bytes());
+        }
+        let end = 12 + TAGS * 4;
+        bytes[end..end + 2].copy_from_slice(&0x0800u16.to_be_bytes());
+        bytes[end + 2] = 42;
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        let inner = frame.encapsulated().unwrap();
+        assert_eq!(inner.tags().len(), TAGS);
+        for (index, tag) in inner.tags().enumerate() {
+            assert_eq!(tag.id(), index as u16);
+            assert_eq!(
+                tag.ether_type(),
+                if index % 2 == 0 {
+                    EtherType::SERVICE_VLAN
+                } else {
+                    EtherType::VLAN
+                }
+            );
+        }
+        assert_eq!(inner.payload(), &[42]);
+        assert_eq!(inner.payload().as_ptr(), bytes[end + 2..].as_ptr());
     }
 
     #[test]
