@@ -180,9 +180,14 @@ jobs:
         run: |
           set -euo pipefail
           name=llmac${BASHPID}
+          left=llc${BASHPID}
+          peer=llp${BASHPID}
           sudo ip link add dev "$name" type dummy
-          trap 'sudo ip link del dev "$name"' EXIT
+          trap 'sudo ip link del dev "$name"; sudo ip link del dev "$left" 2>/dev/null || true' EXIT
           sudo ip link set dev "$name" up
+          sudo ip link add dev "$left" type veth peer name "$peer"
+          sudo ip link set dev "$left" up
+          sudo ip link set dev "$peer" up
           sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
             cargo test -p link-lattice-backend-linux --lib -- \
               --ignored --exact control::tests::real_mac_round_trip | tee "$RUNNER_TEMP/mac.log"
@@ -194,4 +199,8 @@ jobs:
           sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
             cargo test -p link-lattice-backend-linux --lib -- \
               --ignored --exact control::tests::real_mtu_round_trip_preserves_administrative_state | tee "$RUNNER_TEMP/mtu.log"
+          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_CARRIER_INTERFACE=$left" "LATTICE_TEST_CARRIER_PEER=$peer" \
+            cargo test -p link-lattice-backend-linux --lib -- \
+              --ignored --exact control::tests::real_carrier_state_tracks_peer_admin_state | tee "$RUNNER_TEMP/carrier.log"
+          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/carrier.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mtu.log"

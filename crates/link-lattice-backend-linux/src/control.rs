@@ -1000,6 +1000,10 @@ mod tests {
             socket.set_admin_up(0, false).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
+        assert_eq!(
+            socket.carrier_up(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
     }
 
@@ -1021,6 +1025,29 @@ mod tests {
             socket.get_link(LinkQuery::Index(link.index)).unwrap().name,
             name
         );
+    }
+
+    #[test]
+    #[ignore = "requires a disposable veth pair and CAP_NET_ADMIN"]
+    fn real_carrier_state_tracks_peer_admin_state() {
+        let name = std::env::var("LATTICE_TEST_CARRIER_INTERFACE")
+            .expect("disposable veth interface name required");
+        let peer_name = std::env::var("LATTICE_TEST_CARRIER_PEER")
+            .expect("disposable veth peer name required");
+        let mut socket = RouteSocket::open().unwrap();
+        let link = socket.get_link(LinkQuery::Name(&name)).unwrap();
+        let peer = socket.get_link(LinkQuery::Name(&peer_name)).unwrap();
+
+        assert!(socket.admin_up(link.index).unwrap());
+        assert!(socket.admin_up(peer.index).unwrap());
+        assert_eq!(socket.carrier_up(link.index).unwrap(), Some(true));
+
+        socket.set_admin_up(peer.index, false).unwrap();
+        assert!(socket.admin_up(link.index).unwrap());
+        assert_eq!(socket.carrier_up(link.index).unwrap(), Some(false));
+
+        socket.set_admin_up(peer.index, true).unwrap();
+        assert_eq!(socket.carrier_up(link.index).unwrap(), Some(true));
     }
 
     #[test]
