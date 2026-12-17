@@ -63,6 +63,32 @@ impl core::fmt::Display for FrameError {
 
 impl std::error::Error for FrameError {}
 
+/// Failure to decode encapsulation within a caller-defined tag budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundedFrameError {
+    /// Malformed Ethernet encapsulation.
+    Frame(FrameError),
+    /// The configured VLAN depth was exceeded.
+    TagLimit,
+}
+
+impl From<FrameError> for BoundedFrameError {
+    fn from(error: FrameError) -> Self {
+        Self::Frame(error)
+    }
+}
+
+impl core::fmt::Display for BoundedFrameError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Frame(error) => core::fmt::Display::fmt(error, f),
+            Self::TagLimit => f.write_str("VLAN tag limit exceeded"),
+        }
+    }
+}
+
+impl std::error::Error for BoundedFrameError {}
+
 /// Validated, borrowed frame. Payload may include Ethernet padding.
 #[derive(Debug)]
 pub struct EthernetFrameRef<'a> {
@@ -123,6 +149,37 @@ impl<'a> EthernetFrameRef<'a> {
             outer_type,
             inner_type: kind,
             tag_bytes,
+            payload,
+        })
+    }
+
+    /// Decodes encapsulation with a caller-defined maximum VLAN depth.
+    ///
+    /// Returns an error before scanning beyond the allowed number of tags.
+    /// Untagged frames are accepted even when the limit is zero.
+    pub fn encapsulated_bounded(
+        &self,
+        max_tags: usize,
+    ) -> Result<EncapsulatedRef<'a>, BoundedFrameError> {
+        let outer_type = self.ether_type();
+        let mut kind = outer_type;
+        let original = self.payload();
+        let mut payload = original;
+        let mut remaining = max_tags;
+        while kind.is_vlan() {
+            if remaining == 0 {
+                return Err(BoundedFrameError::TagLimit);
+            }
+            remaining -= 1;
+            let tag = payload.get(..4).ok_or(FrameError::Truncated)?;
+            kind = EtherType::new(u16::from_be_bytes([tag[2], tag[3]]))
+                .ok_or(FrameError::NotEthernetIi)?;
+            payload = &payload[4..];
+        }
+        Ok(EncapsulatedRef {
+            outer_type,
+            inner_type: kind,
+            tag_bytes: &original[..original.len() - payload.len()],
             payload,
         })
     }
@@ -370,6 +427,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn bounded_vlan_decoding_enforces_exact_budget() {
+        let mut bytes = [0; 22];
+        bytes[12..14].copy_from_slice(&0x88a8u16.to_be_bytes());
+        bytes[16..18].copy_from_slice(&0x8100u16.to_be_bytes());
+        bytes[20..22].copy_from_slice(&0x0800u16.to_be_bytes());
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        for limit in [0, 1] {
+            assert!(matches!(
+                frame.encapsulated_bounded(limit),
+                Err(BoundedFrameError::TagLimit)
+            ));
+        }
+        for limit in [2, 3, usize::MAX] {
+            let inner = frame.encapsulated_bounded(limit).unwrap();
+            assert_eq!(inner.tags().len(), 2);
+            assert_eq!(inner.ether_type(), EtherType::IPV4);
+        }
+        let truncated = EthernetFrameRef::parse(&bytes[..21]).unwrap();
+        assert!(matches!(
+            truncated.encapsulated_bounded(2),
+            Err(BoundedFrameError::Frame(FrameError::Truncated))
+        ));
+        bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        assert_eq!(frame.encapsulated_bounded(0).unwrap().tags().len(), 0);
     }
 
     #[test]
