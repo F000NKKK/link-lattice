@@ -192,6 +192,28 @@ impl RouteSocket {
         Ok(self.get_link(LinkQuery::Index(index))?.mtu)
     }
 
+    /// Observes the administrative UP flag, independently of carrier state.
+    pub fn admin_up(&mut self, index: u32) -> Result<bool> {
+        Ok(self.get_link(LinkQuery::Index(index))?.flags & libc::IFF_UP as u32 != 0)
+    }
+
+    /// Requests an administrative state change and verifies the effective flag.
+    ///
+    /// Only IFF_UP is changed; the rtnetlink change mask preserves unrelated
+    /// flags. A timeout does not establish whether the kernel applied the
+    /// request; observe the state before retrying.
+    pub fn set_admin_up(&mut self, index: u32, up: bool) -> Result<()> {
+        self.get_link(LinkQuery::Index(index))?;
+        self.set_link(index, LinkChange::AdminUp(up))?;
+        if self.admin_up(index)? != up {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "driver did not apply the requested administrative state",
+            ));
+        }
+        Ok(())
+    }
+
     /// Requests an MTU change and verifies the effective value by index.
     ///
     /// The interface's administrative state is not changed implicitly.
