@@ -59,24 +59,24 @@ enum Decoder {
     Pnet,
 }
 
-fn benchmark(decoder: Decoder, bytes: &[u8]) {
+fn benchmark<'a>(decoder: Decoder, mut next: impl FnMut() -> &'a [u8]) {
     match decoder {
         Decoder::Link => measure("link-lattice", || {
-            let frame = EthernetFrameRef::parse(black_box(bytes)).unwrap();
+            let frame = EthernetFrameRef::parse(black_box(next())).unwrap();
             black_box(frame.source());
             black_box(frame.destination());
             black_box(frame.ether_type());
             black_box(frame.payload());
         }),
         Decoder::Etherparse => measure("etherparse", || {
-            let frame = Ethernet2Slice::from_slice_without_fcs(black_box(bytes)).unwrap();
+            let frame = Ethernet2Slice::from_slice_without_fcs(black_box(next())).unwrap();
             black_box(frame.source());
             black_box(frame.destination());
             black_box(frame.ether_type());
             black_box(frame.payload().payload);
         }),
         Decoder::Pnet => measure("pnet_packet", || {
-            let frame = EthernetPacket::new(black_box(bytes)).unwrap();
+            let frame = EthernetPacket::new(black_box(next())).unwrap();
             black_box(frame.get_source());
             black_box(frame.get_destination());
             black_box(frame.get_ethertype());
@@ -85,26 +85,65 @@ fn benchmark(decoder: Decoder, bytes: &[u8]) {
     }
 }
 
-fn main() {
-    let mut args = std::env::args().skip(1);
-    let order = match (args.next(), args.next()) {
-        (None, None) => Some(0),
-        (Some(value), None) => value.parse::<usize>().ok().filter(|&i| i < ORDERS.len()),
-        _ => None,
+const BUFFER_COUNTS: [usize; 4] = [1, 64, 4096, 16384];
+
+fn frame_corpus(frame_size: usize, buffers: usize) -> Vec<u8> {
+    let mut corpus = vec![0; frame_size * buffers];
+    for (index, bytes) in corpus.chunks_exact_mut(frame_size).enumerate() {
+        bytes[..12].copy_from_slice(&[0x02, 1, 2, 3, 4, 5, 0x06, 7, 8, 9, 10, 11]);
+        bytes[4..6].copy_from_slice(&(index as u16).to_be_bytes());
+        bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+        bytes[frame_size - 1] = 0xa5;
+    }
+    corpus
+}
+
+fn cyclic_frames<'a>(corpus: &'a [u8], frame_size: usize) -> impl FnMut() -> &'a [u8] {
+    let mut offset = 0;
+    move || {
+        let start = offset;
+        let end = start + frame_size;
+        offset = if end == corpus.len() { 0 } else { end };
+        &corpus[start..end]
+    }
+}
+
+fn options(mut args: impl Iterator<Item = String>) -> Option<(usize, usize)> {
+    let order = match args.next() {
+        None => 0,
+        Some(arg) => arg.parse::<usize>().ok().filter(|&i| i < ORDERS.len())?,
     };
-    let Some(order) = order else {
-        eprintln!("usage: link-lattice-comparison [order (0–5)]");
+    let buffers = match args.next() {
+        None => 1,
+        Some(arg) => arg
+            .parse::<usize>()
+            .ok()
+            .filter(|n| BUFFER_COUNTS.contains(n))?,
+    };
+    args.next().is_none().then_some((order, buffers))
+}
+
+fn main() {
+    let Some((order, buffers)) = options(std::env::args().skip(1)) else {
+        eprintln!("usage: link-lattice-comparison [order (0–5) [buffers (1, 64, 4096, 16384)]]");
         std::process::exit(2);
     };
     for size in [64, 1514, 9014] {
-        let mut bytes = vec![0u8; size];
-        bytes[..12].copy_from_slice(&[0x02, 1, 2, 3, 4, 5, 0x06, 7, 8, 9, 10, 11]);
-        bytes[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
-        bytes[size - 1] = 0xa5;
-        verify_fields(&bytes);
-        println!("untagged/{size}");
+        let corpus = frame_corpus(size, buffers);
+        for bytes in corpus.chunks_exact(size) {
+            verify_fields(bytes);
+        }
+        if buffers == 1 {
+            println!("untagged/{size}");
+        } else {
+            println!("untagged/{size} buffers={buffers} bytes={}", corpus.len());
+        }
         for decoder in ORDERS[order] {
-            benchmark(decoder, &bytes);
+            if buffers == 1 {
+                benchmark(decoder, || &corpus);
+            } else {
+                benchmark(decoder, cyclic_frames(&corpus, size));
+            }
         }
     }
 }
@@ -112,6 +151,31 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn working_set_uses_distinct_frames_and_wraps_without_copying() {
+        let corpus = frame_corpus(64, 64);
+        let mut next = cyclic_frames(&corpus, 64);
+        for _ in 0..2 {
+            for (index, expected) in corpus.as_chunks::<64>().0.iter().enumerate() {
+                let frame = next();
+                assert!(std::ptr::eq(frame, expected.as_slice()));
+                assert_eq!(&frame[4..6], &(index as u16).to_be_bytes());
+                verify_fields(frame);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_unbounded_corpus_sizes() {
+        let parse = |args: &[&str]| options(args.iter().map(|arg| (*arg).to_owned()));
+        assert_eq!(parse(&[]), Some((0, 1)));
+        assert_eq!(parse(&["5", "16384"]), Some((5, 16384)));
+        assert_eq!(parse(&["0", "0"]), None);
+        assert_eq!(parse(&["0", "9999999999999999999"]), None);
+        assert_eq!(parse(&["6"]), None);
+        assert_eq!(parse(&["0", "64", "extra"]), None);
+    }
 
     #[test]
     fn each_decoder_occupies_each_position_twice() {

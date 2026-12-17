@@ -100,3 +100,39 @@ does not. At the same revision, `owned_views` measured 0.88 / 1.15 ns for a
 cached versus fresh shared view, and 0.86 / 1.19 ns for a cached versus
 fresh mutable view read through `as_ref()`. These are microbenchmarks on
 in-memory frames, not measurements of network throughput.
+
+## Cross-crate comparison across a working set
+
+The optional second argument selects the number of frames: 1 (default),
+64, 4,096 or 16,384. Every library walks the same contiguous, preallocated
+corpus from the same starting frame. Frames have distinct destination MACs.
+Their decoded fields are checked before timing; the timed loop includes
+advancing the cursor and borrowing the next frame, but does not allocate or
+scan the payload. This is sequential access, so CPU prefetching can help.
+
+```sh
+cargo build --release --locked --manifest-path benchmarks/comparison/Cargo.toml
+for order in 0 1 2 3 4 5; do
+  for buffers in 64 4096 16384; do
+    taskset -c 2 benchmarks/comparison/target/release/link-lattice-comparison "$order" "$buffers"
+  done
+done
+```
+
+Median ns/frame across six process runs (one per order), on the same
+AMD EPYC 9V74, Linux x86_64 and Rust 1.100.0 configuration as above:
+
+| Buffers | Frame bytes | Link Lattice | etherparse 0.19.1 | pnet_packet 0.35.0 |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 64 | 2.57 | 2.47 | 2.51 |
+| 64 | 1,514 | 2.58 | 2.46 | 2.49 |
+| 64 | 9,014 | 2.57 | 2.48 | 2.54 |
+| 4,096 | 64 | 2.58 | 2.49 | 2.51 |
+| 4,096 | 1,514 | 2.60 | 2.58 | 2.61 |
+| 4,096 | 9,014 | 4.92 | 4.91 | 5.01 |
+| 16,384 | 64 | 2.71 | 2.58 | 2.54 |
+| 16,384 | 1,514 | 5.90 | 5.66 | 5.69 |
+| 16,384 | 9,014 | 6.81 | 6.88 | 7.15 |
+
+These runs compare untagged headers only. They are not measurements of
+Ethernet wire throughput, and small differences do not establish a winner.
