@@ -61,3 +61,42 @@ This compares reading from one cached validated borrow with obtaining a fresh
 shared or mutable view per iteration of the same stable array owner. A cached
 borrow removes repeated validation within that borrow; it does not certify
 what an arbitrary owner may expose on a later call.
+
+## Release-candidate recheck (codec at 8ea5d2e)
+
+Linux x86_64, AMD EPYC 9V74, Rust 1.100.0, one pinned logical CPU.
+The comparison ran twice in each of the six possible library orders, so
+each library occupied each position four times. To reproduce, pin to an
+available CPU (2 in this run):
+
+```sh
+cargo build --release --locked --manifest-path benchmarks/comparison/Cargo.toml
+for round in 1 2; do
+  for order in 0 1 2 3 4 5; do
+    taskset -c 2 benchmarks/comparison/target/release/link-lattice-comparison "$order"
+  done
+done
+```
+
+Median ns/frame (observed min–max across the 12 process runs):
+
+| Frame bytes | Link Lattice | etherparse 0.19.1 | pnet_packet 0.35.0 |
+| ---: | ---: | ---: | ---: |
+| 64 | 2.585 (2.54–3.02) | 2.565 (2.47–3.52) | 2.585 (2.49–3.41) |
+| 1,514 | 2.555 (2.48–2.73) | 2.515 (2.47–3.04) | 2.590 (2.50–4.51) |
+| 9,014 | 2.600 (2.50–2.87) | 2.515 (2.47–2.81) | 2.595 (2.51–3.26) |
+
+The extra median digit comes from averaging two measurements printed to
+two decimal places; it does not imply higher measurement precision.
+The ranges overlap. These measurements do not establish a speed win.
+The unchanged comparison binary at 8ea5d2e (nine runs, fixed order)
+gave Link 2.58 / 2.59 / 2.63 ns/frame.
+
+In a separate five-run median using the unchanged `working_set` example,
+9,014-byte frames went from 13.50 to 23.38 ns untagged and from 14.71 to
+29.93 ns with double VLAN as the number of consecutive buffers rose from
+64 to 16,384. This includes encapsulation traversal; the comparison table
+does not. At the same revision, `owned_views` measured 0.88 / 1.15 ns for a
+cached versus fresh shared view, and 0.86 / 1.19 ns for a cached versus
+fresh mutable view read through `as_ref()`. These are microbenchmarks on
+in-memory frames, not measurements of network throughput.

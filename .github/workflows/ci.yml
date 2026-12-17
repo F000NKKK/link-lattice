@@ -59,11 +59,17 @@ jobs:
           rustc -Vv > throughput.txt
           lscpu >> throughput.txt
           cargo run --release -p link-lattice-ethernet --example throughput | tee -a throughput.txt
+      - name: Verify Ethernet comparison order
+        run: cargo test --release --locked --manifest-path benchmarks/comparison/Cargo.toml
       - name: Record isolated Ethernet header comparison
         shell: bash
         run: |
-          set -o pipefail
-          cargo run --release --locked --manifest-path benchmarks/comparison/Cargo.toml | tee -a throughput.txt
+          set -euo pipefail
+          cargo build --release --locked --manifest-path benchmarks/comparison/Cargo.toml
+          for order in {0..5}; do
+            printf '\nComparison order %s\n' "$order" | tee -a throughput.txt
+            benchmarks/comparison/target/release/link-lattice-comparison "$order" | tee -a throughput.txt
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
