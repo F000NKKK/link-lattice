@@ -69,6 +69,7 @@ jobs:
           for order in {0..5}; do
             printf '\nComparison order %s\n' "$order" | tee -a throughput.txt
             benchmarks/comparison/target/release/link-lattice-comparison "$order" | tee -a throughput.txt
+            benchmarks/comparison/target/release/link-lattice-comparison "$order" 1 qinq | tee -a throughput.txt
           done
       - uses: actions/upload-artifact@v4
         if: always()

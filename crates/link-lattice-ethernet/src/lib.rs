@@ -143,6 +143,7 @@ impl<'a> EthernetFrameRef<'a> {
 
     /// Decodes stacked IEEE 802.1Q/802.1ad tags without copying.
     /// The original outer type and payload methods retain their semantics.
+    #[inline]
     pub fn encapsulated(&self) -> Result<EncapsulatedRef<'a>, FrameError> {
         match self.decode_encapsulation::<false>(0) {
             Ok(inner) => Ok(inner),
@@ -253,6 +254,7 @@ impl<'a> EncapsulatedRef<'a> {
     }
 
     /// VLAN tags in outer-to-inner order, with no intermediate collection.
+    #[inline]
     pub fn tags(&self) -> impl ExactSizeIterator<Item = VlanTag> + 'a {
         let outer_type = self.outer_type;
         let (tags, remainder) = self.tag_bytes.as_chunks::<4>();

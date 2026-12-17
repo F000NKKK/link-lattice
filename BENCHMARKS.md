@@ -136,3 +136,41 @@ AMD EPYC 9V74, Linux x86_64 and Rust 1.100.0 configuration as above:
 
 These runs compare untagged headers only. They are not measurements of
 Ethernet wire throughput, and small differences do not establish a winner.
+
+## Double VLAN (QinQ)
+
+Run the isolated comparison with the third argument `qinq`. The two
+tags are 802.1ad (outer) and 802.1Q (inner). Each decoder obtains both
+MACs, traverses both tags, and returns their count, the final EtherType,
+and a borrowed payload. All three are checked against the fixture before
+timing, including that the payload borrows the same bytes. This does not
+compare malformed-frame policy, interpret tag priorities or validate FCS.
+
+```sh
+cargo build --release --locked --manifest-path benchmarks/comparison/Cargo.toml
+for order in 0 1 2 3 4 5; do
+  for buffers in 1 16384; do
+    taskset -c 2 benchmarks/comparison/target/release/link-lattice-comparison "$order" "$buffers" qinq
+  done
+done
+```
+
+A/B on Linux x86_64, AMD EPYC 9V74, Rust 1.100.0, single pinned logical
+CPU. The harness and fixture were identical in both builds; only the
+`#[inline]` hints on Link's `encapsulated()` and `tags()` changed.
+Six process runs per scenario, with library order rotated and A/B
+order alternated. Values are median ns/frame. Competitor values are
+from the same process as the inlined Link code.
+
+| Buffers | Frame bytes | Link before | Link after | etherparse | pnet_packet |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 64 | 14.11 | 3.17 | 2.46 | 5.36 |
+| 1 | 1,514 | 13.46 | 3.31 | 2.42 | 5.14 |
+| 1 | 9,014 | 13.16 | 3.23 | 2.38 | 5.27 |
+| 16,384 | 64 | 14.22 | 3.78 | 3.00 | 5.95 |
+| 16,384 | 1,514 | 15.66 | 7.36 | 5.66 | 10.34 |
+| 16,384 | 9,014 | 21.59 | 12.25 | 9.23 | 17.04 |
+
+In the separate untagged single-frame control, Link went from
+5.21 / 4.95 / 5.22 to 5.38 / 5.25 / 5.02 ns/frame
+for 64 / 1,514 / 9,014 bytes, respectively. Neither run measures network I/O.
