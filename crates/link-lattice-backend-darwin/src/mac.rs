@@ -83,6 +83,46 @@ fn encode(mac: MacAddress) -> libc::sockaddr {
     address
 }
 
+fn read_flags(socket: &OwnedFd, req: &mut libc::ifreq) -> io::Result<libc::c_short> {
+    // SAFETY: socket and writable ifreq are live for the ioctl.
+    if unsafe { libc::ioctl(socket.as_raw_fd(), libc::SIOCGIFFLAGS, req) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful SIOCGIFFLAGS initialized the flags member.
+    Ok(unsafe { req.ifr_ifru.ifru_flags })
+}
+
+fn with_admin_state(flags: libc::c_short, up: bool) -> libc::c_short {
+    let mask = libc::IFF_UP as libc::c_short;
+    if up { flags | mask } else { flags & !mask }
+}
+
+/// Reads the administrative up/down state, not operational carrier state.
+pub fn admin_up(name: &str) -> io::Result<bool> {
+    let mut req = request(name)?;
+    let socket = control_socket()?;
+    Ok(read_flags(&socket, &mut req)? & libc::IFF_UP as libc::c_short != 0)
+}
+
+/// Requests administrative up/down while preserving other observed flags.
+///
+/// Concurrent changes to flags by other processes may race this operation.
+pub fn set_admin_up(name: &str, up: bool) -> io::Result<()> {
+    let mut req = request(name)?;
+    let socket = control_socket()?;
+    let flags = read_flags(&socket, &mut req)?;
+    let desired = with_admin_state(flags, up);
+    if flags == desired {
+        return Ok(());
+    }
+    req.ifr_ifru.ifru_flags = desired;
+    // SAFETY: socket and initialized ifreq are live for the ioctl.
+    if unsafe { libc::ioctl(socket.as_raw_fd(), libc::SIOCSIFFLAGS, &req) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Reads the configured interface MTU in bytes.
 pub fn mtu(name: &str) -> io::Result<u32> {
     let mut req = request(name)?;
@@ -154,6 +194,16 @@ pub fn set_mac_address(name: &str, mac: MacAddress) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn administrative_patch_preserves_unrelated_flags() {
+        let mask = libc::IFF_UP as libc::c_short;
+        for bits in 0..=u16::MAX {
+            let flags = bits as libc::c_short;
+            assert_eq!(with_admin_state(flags, true), flags | mask);
+            assert_eq!(with_admin_state(flags, false), flags & !mask);
+        }
+    }
 
     #[test]
     fn mtu_validation_rejects_unrepresentable_values() {
