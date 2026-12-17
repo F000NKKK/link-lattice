@@ -101,7 +101,7 @@ impl FrameSocket {
     /// Opening a raw packet socket requires CAP_NET_RAW.
     pub fn open(interface: &str) -> io::Result<Self> {
         if interface.is_empty()
-            || interface.len() >= libc::IFNAMSIZ as usize
+            || interface.len() >= libc::IFNAMSIZ
             || interface.as_bytes().contains(&0)
         {
             return Err(io::Error::new(

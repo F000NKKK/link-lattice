@@ -49,6 +49,11 @@ Use `link_lattice::arp::ArpPacketRef::parse(&payload)` to inspect an ARP packet,
 `encode_packet()` to serialize into caller-owned storage. The facade's
 `link_lattice::parse_arp(&frame)` also decodes ARP through Ethernet/VLAN frames.
 
+With the Linux feature enabled, `native::FrameSocket::open("eth0")` opens a
+nonblocking raw packet socket. `try_send(&frame)` transmits from a borrowed
+buffer and `try_receive(&mut buffer)` fills caller-owned storage; inspect the
+returned `truncated` flag before parsing a received frame.
+
 Provider implementations now declare `type Set = Capability` using the shared
 Cap Potentia trait. `Capability::require` retains its typed error and is no longer
 a const operation.
