@@ -30,7 +30,7 @@ Typed link-layer protocols and replaceable native link-control providers.
 | ARP | Borrowed, mutable and owned Ethernet/IPv4 packet views; in-place encoding |
 | Native MAC management | Linux, Darwin and Windows providers |
 
-The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Frame I/O is outside Link: [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns TUN/TAP packet and frame transmission.
+The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Linux exposes synchronous rtnetlink control; `RouteSocket::set_mtu` and `set_mac_address` verify the effective value after mutation. Frame I/O is outside Link: [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns TUN/TAP packet and frame transmission.
 
 ## 🧩 Architecture
 
