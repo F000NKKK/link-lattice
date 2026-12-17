@@ -23,7 +23,7 @@
 //! device moves to another namespace or is deleted, the kernel answers
 //! `ENODEV`, preserved as a raw OS error.
 
-use std::{io, os::fd::AsRawFd, time::Duration};
+use std::{io, os::fd::AsRawFd, time::{Duration, Instant}};
 
 use link_lattice_model::MacAddress;
 use netlink_packet_core::{
@@ -80,6 +80,7 @@ pub struct RouteSocket {
     socket: Socket,
     sequence: u32,
     datagram: Vec<u8>,
+    timeout: Duration,
 }
 
 impl RouteSocket {
@@ -92,12 +93,12 @@ impl RouteSocket {
         Self::open_with_timeout(Duration::from_secs(5))
     }
 
-    /// Opens a control socket with a finite per-system-call send and receive timeout.
+    /// Opens a control socket with a finite transaction timeout.
     ///
     /// A timeout does not imply that a requested mutation was not applied.
     /// The caller must observe the effective state before retrying a mutation.
     pub fn open_with_timeout(timeout: Duration) -> Result<Self> {
-        let timeout = socket_timeout(timeout)?;
+        let native_timeout = socket_timeout(timeout)?;
         let socket = syscall(|| Socket::new(NETLINK_ROUTE))?;
         for option in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
             // SAFETY: socket is live and timeout is an initialized timeval.
@@ -106,7 +107,7 @@ impl RouteSocket {
                     socket.as_raw_fd(),
                     libc::SOL_SOCKET,
                     option,
-                    (&timeout as *const libc::timeval).cast(),
+                    (&native_timeout as *const libc::timeval).cast(),
                     std::mem::size_of::<libc::timeval>() as libc::socklen_t,
                 )
             };
@@ -123,6 +124,7 @@ impl RouteSocket {
             socket,
             sequence: 0,
             datagram: Vec::new(),
+            timeout,
         })
     }
 
@@ -204,13 +206,14 @@ impl RouteSocket {
     /// Sends `request` and reads datagrams until the kernel acknowledges
     /// `sequence`. Returns the link reply, if one arrived before the ACK.
     fn exchange(&mut self, request: &[u8], sequence: u32) -> Result<Option<Link>> {
-        let sent = syscall(|| self.socket.send(request, 0))?;
+        let started = Instant::now();
+        let sent = timed_socket_call(&self.socket, self.timeout, started, libc::SO_SNDTIMEO, || self.socket.send(request, 0))?;
         if sent != request.len() {
             return Err(malformed());
         }
         let mut reply = Reply::default();
         loop {
-            self.receive()?;
+            self.receive(started)?;
             if decode_datagram(&self.datagram, sequence, &mut reply)? {
                 return Ok(reply.link);
             }
@@ -219,23 +222,59 @@ impl RouteSocket {
 
     /// Reads the next datagram sent by the kernel into `self.datagram`,
     /// whole: its size is peeked first, so a large reply is never cut.
-    fn receive(&mut self) -> Result<()> {
+    fn receive(&mut self, started: Instant) -> Result<()> {
         loop {
             self.datagram.clear();
-            let (size, _) = syscall(|| {
+            let (size, _) = timed_socket_call(&self.socket, self.timeout, started, libc::SO_RCVTIMEO, || {
                 self.socket
                     .recv_from(&mut self.datagram, libc::MSG_PEEK | libc::MSG_TRUNC)
             })?;
             self.datagram.clear();
             reserve_datagram(&mut self.datagram, size)?;
             let (read, from) =
-                syscall(|| self.socket.recv_from(&mut self.datagram, libc::MSG_TRUNC))?;
+                timed_socket_call(&self.socket, self.timeout, started, libc::SO_RCVTIMEO, || self.socket.recv_from(&mut self.datagram, libc::MSG_TRUNC))?;
             if read > self.datagram.len() {
                 return Err(malformed());
             }
             if from.port_number() == 0 {
                 return Ok(());
             }
+        }
+    }
+}
+
+fn timed_socket_call<T>(
+    socket: &Socket,
+    timeout: Duration,
+    started: Instant,
+    option: libc::c_int,
+    mut call: impl FnMut() -> Result<T>,
+) -> Result<T> {
+    loop {
+        let remaining = timeout
+            .checked_sub(started.elapsed())
+            .filter(|value| !value.is_zero())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
+        let native = socket_timeout(remaining)?;
+        // SAFETY: socket is live and native is an initialized timeval.
+        if unsafe {
+            libc::setsockopt(
+                socket.as_raw_fd(),
+                libc::SOL_SOCKET,
+                option,
+                (&native as *const libc::timeval).cast(),
+                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        match call() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
+            result => return result,
         }
     }
 }
