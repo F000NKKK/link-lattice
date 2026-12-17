@@ -92,28 +92,29 @@ impl std::error::Error for BoundedFrameError {}
 /// Validated, borrowed frame. Payload may include Ethernet padding.
 #[derive(Debug)]
 pub struct EthernetFrameRef<'a> {
-    bytes: &'a [u8],
+    header: &'a [u8; HEADER_LEN],
+    payload: &'a [u8],
 }
 
 impl<'a> EthernetFrameRef<'a> {
     /// Parses one frame without copying payload bytes.
     pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
-        if bytes.len() < HEADER_LEN {
-            return Err(FrameError::Truncated);
-        }
-        EtherType::new(u16::from_be_bytes([bytes[12], bytes[13]]))
+        let (header, payload) = bytes
+            .split_first_chunk::<HEADER_LEN>()
+            .ok_or(FrameError::Truncated)?;
+        EtherType::new(u16::from_be_bytes([header[12], header[13]]))
             .ok_or(FrameError::NotEthernetIi)?;
-        Ok(Self { bytes })
+        Ok(Self { header, payload })
     }
 
     /// Destination hardware address, borrowed from the original frame.
     pub fn destination_bytes(&self) -> &'a [u8; 6] {
-        self.bytes[..6].try_into().expect("validated header")
+        self.header[..6].try_into().expect("validated header")
     }
 
     /// Source hardware address, borrowed from the original frame.
     pub fn source_bytes(&self) -> &'a [u8; 6] {
-        self.bytes[6..12].try_into().expect("validated header")
+        self.header[6..12].try_into().expect("validated header")
     }
 
     /// Destination hardware address as a canonical scalar value.
@@ -128,7 +129,7 @@ impl<'a> EthernetFrameRef<'a> {
 
     /// Outer EtherType; VLAN encapsulation is decoded separately.
     pub fn ether_type(&self) -> EtherType {
-        EtherType(u16::from_be_bytes([self.bytes[12], self.bytes[13]]))
+        EtherType(u16::from_be_bytes([self.header[12], self.header[13]]))
     }
 
     /// Decodes stacked IEEE 802.1Q/802.1ad tags without copying.
@@ -184,7 +185,7 @@ impl<'a> EthernetFrameRef<'a> {
 
     /// Borrows the payload without allocating.
     pub fn payload(&self) -> &'a [u8] {
-        &self.bytes[HEADER_LEN..]
+        self.payload
     }
 }
 
@@ -292,7 +293,10 @@ impl<'a> EthernetFrameMut<'a> {
 
     /// Borrows the validated frame.
     pub fn as_ref(&self) -> EthernetFrameRef<'_> {
-        EthernetFrameRef { bytes: self.bytes }
+        let (header, payload) = self.bytes
+            .split_first_chunk::<HEADER_LEN>()
+            .expect("validated header");
+        EthernetFrameRef { header, payload }
     }
 }
 
