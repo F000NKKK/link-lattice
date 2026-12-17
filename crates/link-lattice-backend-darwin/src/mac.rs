@@ -92,8 +92,7 @@ pub fn mtu(name: &str) -> io::Result<u32> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: successful SIOCGIFMTU initialized the MTU union member.
-    u32::try_from(unsafe { req.ifr_ifru.ifru_mtu })
-        .map_err(|_| io::ErrorKind::InvalidData.into())
+    u32::try_from(unsafe { req.ifr_ifru.ifru_mtu }).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
 /// Changes the interface MTU without changing administrative state.
