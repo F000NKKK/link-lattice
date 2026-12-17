@@ -913,6 +913,16 @@ mod tests {
     // every network namespace has.
 
     #[test]
+    fn mtu_helper_matches_the_observed_loopback_link() {
+        let mut socket = RouteSocket::open().unwrap();
+        let link = socket.get_link(LinkQuery::Name("lo")).unwrap();
+        assert_eq!(socket.mtu(link.index).unwrap(), link.mtu);
+        assert!(link.mtu > 0);
+        let error = socket.set_mtu(0, link.mtu).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
     fn zero_mtu_is_rejected_before_any_interface_lookup() {
         let mut socket = RouteSocket::open().unwrap();
         let error = socket.set_mtu(0, 0).unwrap_err();
