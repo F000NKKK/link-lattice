@@ -203,7 +203,7 @@ impl RouteSocket {
                     .recv_from(&mut self.datagram, libc::MSG_PEEK | libc::MSG_TRUNC)
             })?;
             self.datagram.clear();
-            self.datagram.reserve(size);
+            reserve_datagram(&mut self.datagram, size)?;
             let (read, from) =
                 syscall(|| self.socket.recv_from(&mut self.datagram, libc::MSG_TRUNC))?;
             if read > self.datagram.len() {
@@ -214,6 +214,18 @@ impl RouteSocket {
             }
         }
     }
+}
+
+// Bound control-plane allocation independently of the kernel-reported length.
+const MAX_DATAGRAM: usize = 1024 * 1024;
+
+fn reserve_datagram(buffer: &mut Vec<u8>, size: usize) -> Result<()> {
+    if size == 0 || size > MAX_DATAGRAM {
+        return Err(malformed());
+    }
+    buffer
+        .try_reserve(size.saturating_sub(buffer.len()))
+        .map_err(io::Error::other)
 }
 
 fn malformed() -> io::Error {
@@ -290,6 +302,9 @@ fn decode_datagram(datagram: &[u8], sequence: u32, reply: &mut Reply) -> Result<
     while !rest.is_empty() {
         let buffer = NetlinkBuffer::new_checked(rest).map_err(|_| malformed())?;
         let length = buffer.length() as usize;
+        if !(16..=rest.len()).contains(&length) {
+            return Err(malformed());
+        }
         if buffer.sequence_number() == sequence {
             let message = NetlinkMessage::<RouteNetlinkMessage>::deserialize(&rest[..length])
                 .map_err(|_| malformed())?;
@@ -313,7 +328,10 @@ fn decode_datagram(datagram: &[u8], sequence: u32, reply: &mut Reply) -> Result<
         }
         // Messages are 4-byte aligned inside a datagram; the last one may
         // omit its padding.
-        let next = length.next_multiple_of(4).min(rest.len());
+        let next = length
+            .checked_add(3)
+            .map_or(rest.len(), |n| n & !3)
+            .min(rest.len());
         rest = &rest[next..];
     }
     Ok(false)
@@ -599,6 +617,19 @@ mod tests {
         assert!(!decode_datagram(&datagram, 9, &mut reply).unwrap());
         assert!(reply.link.is_none());
         assert!(decode_datagram(&ack(9, 0, &[]), 9, &mut reply).unwrap());
+    }
+
+    #[test]
+    fn datagram_allocation_is_bounded_and_reusable() {
+        let mut buffer = Vec::new();
+        assert!(reserve_datagram(&mut buffer, 0).is_err());
+        assert!(reserve_datagram(&mut buffer, MAX_DATAGRAM + 1).is_err());
+        assert_eq!(buffer.capacity(), 0);
+        reserve_datagram(&mut buffer, 4096).unwrap();
+        let pointer = buffer.as_ptr();
+        reserve_datagram(&mut buffer, 1024).unwrap();
+        assert_eq!(buffer.as_ptr(), pointer);
+        assert!(buffer.capacity() >= 4096);
     }
 
     #[test]
