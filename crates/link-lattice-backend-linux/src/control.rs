@@ -23,7 +23,11 @@
 //! device moves to another namespace or is deleted, the kernel answers
 //! `ENODEV`, preserved as a raw OS error.
 
-use std::{io, os::fd::AsRawFd, time::{Duration, Instant}};
+use std::{
+    io,
+    os::fd::AsRawFd,
+    time::{Duration, Instant},
+};
 
 use link_lattice_model::MacAddress;
 use netlink_packet_core::{
@@ -207,7 +211,13 @@ impl RouteSocket {
     /// `sequence`. Returns the link reply, if one arrived before the ACK.
     fn exchange(&mut self, request: &[u8], sequence: u32) -> Result<Option<Link>> {
         let started = Instant::now();
-        let sent = timed_socket_call(&self.socket, self.timeout, started, libc::SO_SNDTIMEO, || self.socket.send(request, 0))?;
+        let sent = timed_socket_call(
+            &self.socket,
+            self.timeout,
+            started,
+            libc::SO_SNDTIMEO,
+            || self.socket.send(request, 0),
+        )?;
         if sent != request.len() {
             return Err(malformed());
         }
@@ -225,15 +235,37 @@ impl RouteSocket {
     fn receive(&mut self, started: Instant) -> Result<()> {
         loop {
             self.datagram.clear();
-            let (size, _) = timed_socket_call(&self.socket, self.timeout, started, libc::SO_RCVTIMEO, || {
-                self.socket
-                    .recv_from(&mut self.datagram, libc::MSG_PEEK | libc::MSG_TRUNC)
-            })?;
+            let (size, from) = timed_socket_call(
+                &self.socket,
+                self.timeout,
+                started,
+                libc::SO_RCVTIMEO,
+                || self.socket.recv_from(&mut self.datagram, libc::MSG_PEEK | libc::MSG_TRUNC),
+            )?;
             self.datagram.clear();
+            if from.port_number() != 0 || size == 0 || size > MAX_DATAGRAM {
+                // Consume rejected datagrams without allocating their reported size.
+                timed_socket_call(
+                    &self.socket,
+                    self.timeout,
+                    started,
+                    libc::SO_RCVTIMEO,
+                    || self.socket.recv_from(&mut self.datagram, libc::MSG_TRUNC),
+                )?;
+                if from.port_number() == 0 {
+                    return Err(malformed());
+                }
+                continue;
+            }
             reserve_datagram(&mut self.datagram, size)?;
-            let (read, from) =
-                timed_socket_call(&self.socket, self.timeout, started, libc::SO_RCVTIMEO, || self.socket.recv_from(&mut self.datagram, libc::MSG_TRUNC))?;
-            if read > self.datagram.len() {
+            let (read, from) = timed_socket_call(
+                &self.socket,
+                self.timeout,
+                started,
+                libc::SO_RCVTIMEO,
+                || self.socket.recv_from(&mut self.datagram, libc::MSG_TRUNC),
+            )?;
+            if read != size || read > self.datagram.len() {
                 return Err(malformed());
             }
             if from.port_number() == 0 {
@@ -281,7 +313,10 @@ fn timed_socket_call<T>(
 
 fn socket_timeout(timeout: Duration) -> Result<libc::timeval> {
     if timeout.is_zero() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "zero socket timeout"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "zero socket timeout",
+        ));
     }
     let micros = timeout.as_micros().max(1);
     let seconds = libc::time_t::try_from(micros / 1_000_000)
