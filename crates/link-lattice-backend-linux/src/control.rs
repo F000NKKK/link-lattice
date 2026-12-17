@@ -956,7 +956,10 @@ mod tests {
             socket.set_admin_up(0, false).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
-        assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
+        assert_eq!(
+            socket.get_link(LinkQuery::Name("lo")).unwrap().name,
+            "lo"
+        );
     }
 
     #[test]
@@ -973,7 +976,10 @@ mod tests {
 
         socket.set_admin_up(link.index, before).unwrap();
         assert_eq!(socket.admin_up(link.index).unwrap(), before);
-        assert_eq!(socket.get_link(LinkQuery::Index(link.index)).unwrap().name, name);
+        assert_eq!(
+            socket.get_link(LinkQuery::Index(link.index)).unwrap().name,
+            name
+        );
     }
 
     #[test]
@@ -993,7 +999,10 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(error.to_string(), "MTU must be nonzero");
         // Validation failure must not poison the control socket.
-        assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
+        assert_eq!(
+            socket.get_link(LinkQuery::Name("lo")).unwrap().name,
+            "lo"
+        );
     }
 
     #[test]
@@ -1020,7 +1029,10 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.raw_os_error(), Some(libc::ENODEV));
         // The socket stays usable after a NACK.
-        assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
+        assert_eq!(
+            socket.get_link(LinkQuery::Name("lo")).unwrap().name,
+            "lo"
+        );
     }
 
     #[test]
@@ -1039,6 +1051,9 @@ mod tests {
             ),
             "{error:?}"
         );
-        assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
+        assert_eq!(
+            socket.get_link(LinkQuery::Name("lo")).unwrap().name,
+            "lo"
+        );
     }
 }
