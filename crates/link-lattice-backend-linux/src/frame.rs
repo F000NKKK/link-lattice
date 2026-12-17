@@ -412,17 +412,20 @@ mod tests {
         let mut received = [0u8; 2048];
         while Instant::now() < deadline {
             match receiver.try_receive(&mut received) {
-                Ok(packet)
+                Ok(packet) => {
+                    assert_eq!(
+                        packet.metadata.protocol, 0x88b5,
+                        "kernel delivered a frame outside the selected EtherType filter"
+                    );
                     if !packet.truncated
                         && packet.len == frame.len()
                         && packet.metadata.interface_index == receiver.interface_index()
-                        && packet.metadata.protocol == 0x88b5
                         && packet.metadata.packet_type == PacketType::Broadcast
-                        && received[..frame.len()] == frame =>
-                {
-                    return;
+                        && received[..frame.len()] == frame
+                    {
+                        return;
+                    }
                 }
-                Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
