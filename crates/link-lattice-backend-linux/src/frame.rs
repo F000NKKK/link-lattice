@@ -7,7 +7,7 @@
 use std::{
     ffi::CString,
     io, mem,
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
 };
 
 const ETH_P_ALL: u16 = 0x0003;
@@ -86,12 +86,20 @@ pub struct ReceivedFrame {
 /// A nonblocking raw Ethernet socket bound to one Linux interface.
 ///
 /// All frame bytes are supplied and received through caller-owned buffers.
-/// The socket does not allocate per packet, wait for readiness, change link
-/// state, enable promiscuous mode, or select an asynchronous runtime.
+/// The descriptor is exposed through AsFd so an external executor can register
+/// readiness without transferring ownership. The socket does not allocate per
+/// packet, wait for readiness, change link state, enable promiscuous mode, or
+/// select an asynchronous runtime.
 #[derive(Debug)]
 pub struct FrameSocket {
     fd: OwnedFd,
     interface_index: u32,
+}
+
+impl AsFd for FrameSocket {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
 }
 
 impl FrameSocket {
@@ -291,6 +299,12 @@ fn ethernet_protocol(frame: &[u8]) -> io::Result<u16> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn socket_exposes_borrowed_descriptor_for_readiness_registration() {
+        fn assert_as_fd<T: AsFd>() {}
+        assert_as_fd::<FrameSocket>();
+    }
 
     #[test]
     fn packet_type_decoding_preserves_unknown_values() {
