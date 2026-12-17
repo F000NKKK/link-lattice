@@ -1,0 +1,11 @@
+[package]
+name = "link-lattice-materia-integration"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+link-lattice-ethernet = { path = "../../crates/link-lattice-ethernet" }
+mem-materia = { version = "=0.3.0", default-features = false, features = ["native"] }
