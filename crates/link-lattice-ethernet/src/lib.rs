@@ -24,11 +24,13 @@ impl EtherType {
     pub const SERVICE_VLAN: Self = Self(0x88a8);
 
     /// Whether this type introduces a supported VLAN tag.
+    #[inline]
     pub const fn is_vlan(self) -> bool {
         matches!(self.0, 0x8100 | 0x88a8)
     }
 
     /// Accepts only Ethernet II type values.
+    #[inline]
     pub const fn new(value: u16) -> Option<Self> {
         if value >= 1536 {
             Some(Self(value))
@@ -38,6 +40,7 @@ impl EtherType {
     }
 
     /// Wire value in host byte order.
+    #[inline]
     pub const fn get(self) -> u16 {
         self.0
     }
@@ -98,6 +101,7 @@ pub struct EthernetFrameRef<'a> {
 
 impl<'a> EthernetFrameRef<'a> {
     /// Parses one frame without copying payload bytes.
+    #[inline]
     pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
         let (header, payload) = bytes
             .split_first_chunk::<HEADER_LEN>()
@@ -108,26 +112,31 @@ impl<'a> EthernetFrameRef<'a> {
     }
 
     /// Destination hardware address, borrowed from the original frame.
+    #[inline]
     pub fn destination_bytes(&self) -> &'a [u8; 6] {
         self.header[..6].try_into().expect("validated header")
     }
 
     /// Source hardware address, borrowed from the original frame.
+    #[inline]
     pub fn source_bytes(&self) -> &'a [u8; 6] {
         self.header[6..12].try_into().expect("validated header")
     }
 
     /// Destination hardware address as a canonical scalar value.
+    #[inline]
     pub fn destination(&self) -> MacAddress {
         MacAddress::new(*self.destination_bytes())
     }
 
     /// Source hardware address as a canonical scalar value.
+    #[inline]
     pub fn source(&self) -> MacAddress {
         MacAddress::new(*self.source_bytes())
     }
 
     /// Outer EtherType; VLAN encapsulation is decoded separately.
+    #[inline]
     pub fn ether_type(&self) -> EtherType {
         EtherType(u16::from_be_bytes([self.header[12], self.header[13]]))
     }
@@ -184,6 +193,7 @@ impl<'a> EthernetFrameRef<'a> {
     }
 
     /// Borrows the payload without allocating.
+    #[inline]
     pub fn payload(&self) -> &'a [u8] {
         self.payload
     }
@@ -198,6 +208,7 @@ pub struct VlanTag {
 
 impl VlanTag {
     /// Tag protocol identifier (TPID).
+    #[inline]
     pub const fn ether_type(self) -> EtherType {
         self.kind
     }
@@ -230,11 +241,13 @@ pub struct EncapsulatedRef<'a> {
 
 impl<'a> EncapsulatedRef<'a> {
     /// EtherType following the final VLAN tag, or the outer type if untagged.
+    #[inline]
     pub fn ether_type(&self) -> EtherType {
         self.inner_type
     }
 
     /// Original payload after all VLAN tags, possibly including padding.
+    #[inline]
     pub fn payload(&self) -> &'a [u8] {
         self.payload
     }
@@ -267,6 +280,7 @@ pub struct EthernetFrameMut<'a> {
 
 impl<'a> EthernetFrameMut<'a> {
     /// Validates before allowing mutation.
+    #[inline]
     pub fn parse(bytes: &'a mut [u8]) -> Result<Self, FrameError> {
         let (header, payload) = bytes
             .split_first_chunk_mut::<HEADER_LEN>()
