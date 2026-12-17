@@ -27,7 +27,7 @@ Typed link-layer protocols and replaceable native link-control providers.
 | MAC addresses | Canonical typed model |
 | Ethernet II | Borrowed, mutable and owned frame views |
 | VLAN / QinQ | Borrowed stacked-tag traversal and in-place header encoding |
-| ARP | Borrowed and mutable Ethernet/IPv4 packet views; in-place encoding |
+| ARP | Borrowed, mutable and owned Ethernet/IPv4 packet views; in-place encoding |
 | Native MAC management | Linux, Darwin and Windows providers |
 
 The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Frame I/O is outside Link: [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns TUN/TAP packet and frame transmission.
@@ -45,7 +45,10 @@ converting it to a vector. `view()` and `view_mut()` borrow it, while
 
 Use `link_lattice::arp::ArpPacketRef::parse(&payload)` to inspect an ARP packet,
 `ArpPacketMut::parse(&mut payload)` to update its address fields in place, or
-`encode_packet()` to serialize into caller-owned storage. The facade's
+`encode_packet()` to serialize into caller-owned storage.
+`ArpPacket::from_owner(owner)` retains the original byte owner and its padding;
+`view()` and `view_mut()` validate the current borrowed slice, and `into_owner()`
+returns the same owner. The facade's
 `link_lattice::parse_arp(&frame)` also decodes ARP through Ethernet/VLAN frames.
 `EthernetFrameMut::encapsulated_mut()` validates stacked tags and permits
 in-place TCI and inner-payload mutation; `encapsulated_mut_bounded()` enforces a

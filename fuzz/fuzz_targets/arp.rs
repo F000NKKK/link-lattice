@@ -1,11 +1,21 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use link_lattice_arp::{ArpPacketRef, Operation, PACKET_LEN, encode_packet};
+use link_lattice_arp::{ArpPacket, ArpPacketRef, Operation, PACKET_LEN, encode_packet};
 
 fuzz_target!(|bytes: &[u8]| {
     // Exercise the parser on arbitrary untrusted input.
-    let _ = ArpPacketRef::parse(bytes);
+    match ArpPacket::from_owner(bytes) {
+        Ok(packet) => {
+            let view = packet.view().expect("owner exposes the same bytes");
+            assert_eq!(view.as_bytes().as_ptr(), bytes.as_ptr());
+            assert_eq!(packet.into_owner().as_ptr(), bytes.as_ptr());
+        }
+        Err((error, owner)) => {
+            assert_eq!(ArpPacketRef::parse(bytes).unwrap_err(), error);
+            assert_eq!(owner.as_ptr(), bytes.as_ptr());
+        }
+    }
 
     // Also derive a structurally valid Ethernet/IPv4 ARP packet from every
     // input so the field and round-trip paths receive continuous coverage.
@@ -36,4 +46,9 @@ fuzz_target!(|bytes: &[u8]| {
     assert_eq!(encoded, packet);
     let reparsed = ArpPacketRef::parse(&encoded).expect("encoded packet remains valid");
     assert_eq!(reparsed.operation(), parsed.operation());
+
+    let mut owner = ArpPacket::from_owner(encoded).expect("encoded packet is valid");
+    owner.view_mut().unwrap().set_operation(parsed.operation());
+    assert_eq!(owner.view().unwrap().as_bytes(), &packet);
+    assert_eq!(owner.into_owner(), packet);
 });

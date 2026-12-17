@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Borrowed Ethernet/IPv4 ARP packets for Lattice."
+description = "Borrowed, mutable and owned Ethernet/IPv4 ARP packets for Lattice."
 
 [dependencies]
 link-lattice-model.workspace = true

@@ -190,6 +190,11 @@ Consumers can pass received bytes or their original storage owner to Link's
 Ethernet and ARP codecs and hand encoded bytes to Tunnel for transmission. Validated
 mutable encapsulation views permit in-place VLAN control-field and inner
 payload updates without changing the tag stack or moving the storage.
+The owned Ethernet and ARP views retain the caller's original byte owner and
+revalidate each borrowed slice. Failure returns the original owner, and
+consuming an owned packet or frame returns the owner without allocating or
+copying. The standalone Materia integration tests check pool-slot identity
+and reclamation.
 Native link-control operations (MAC, MTU and administrative state) remain
 available independently of packet transport. Link does not advertise transport
 capabilities or create a separate I/O backend.

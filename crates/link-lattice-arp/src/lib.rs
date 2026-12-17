@@ -203,6 +203,46 @@ impl<'a> ArpPacketMut<'a> {
     }
 }
 
+/// Ethernet/IPv4 ARP packet retaining its original byte-storage owner.
+///
+/// The owner can be a pool lease, driver-provided buffer, or other storage
+/// exposing the ARP payload. Link does not allocate or copy packet bytes.
+/// Trailing padding remains part of the original owner.
+pub struct ArpPacket<B>(B);
+
+impl<B: AsRef<[u8]>> ArpPacket<B> {
+    /// Validates and takes ownership, returning the original owner on error.
+    pub fn from_owner(owner: B) -> Result<Self, (PacketError, B)> {
+        match ArpPacketRef::parse(owner.as_ref()) {
+            Ok(_) => Ok(Self(owner)),
+            Err(error) => Err((error, owner)),
+        }
+    }
+
+    /// Borrows and validates the owner's current slice without copying.
+    ///
+    /// An owner may expose different bytes on subsequent calls. Retain this
+    /// validated view while inspecting multiple fields.
+    pub fn view(&self) -> Result<ArpPacketRef<'_>, PacketError> {
+        ArpPacketRef::parse(self.0.as_ref())
+    }
+
+    /// Returns the original storage owner, including its trailing padding.
+    pub fn into_owner(self) -> B {
+        self.0
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> ArpPacket<B> {
+    /// Mutably borrows and validates the owner's current writable slice.
+    ///
+    /// The writable slice need not be the same as the shared slice.
+    /// No bytes are modified when validation fails.
+    pub fn view_mut(&mut self) -> Result<ArpPacketMut<'_>, PacketError> {
+        ArpPacketMut::parse(self.0.as_mut())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +250,104 @@ mod tests {
     static REQUEST: [u8; PACKET_LEN] = [
         0, 1, 8, 0, 6, 4, 0, 1, 2, 0, 0, 0, 0, 1, 192, 0, 2, 1, 0, 0, 0, 0, 0, 0, 192, 0, 2, 2,
     ];
+
+    #[test]
+    fn owned_packet_preserves_storage_and_padding() {
+        let mut bytes = vec![0xa5; PACKET_LEN + 4].into_boxed_slice();
+        bytes[..PACKET_LEN].copy_from_slice(&REQUEST);
+        let base = bytes.as_ptr();
+        let mut packet = ArpPacket::from_owner(bytes).unwrap();
+        assert_eq!(packet.view().unwrap().as_bytes().as_ptr(), base);
+        packet.view_mut().unwrap().set_operation(Operation::REPLY);
+        packet.view_mut().unwrap().padding_mut()[1] = 42;
+        let view = packet.view().unwrap();
+        assert_eq!(view.operation(), Operation::REPLY);
+        assert_eq!(view.as_bytes().as_ptr(), base);
+        assert_eq!(view.padding().as_ptr(), base.wrapping_add(PACKET_LEN));
+        assert_eq!(view.padding(), &[0xa5, 42, 0xa5, 0xa5]);
+        let bytes = packet.into_owner();
+        assert_eq!(bytes.as_ptr(), base);
+        assert_eq!(bytes.len(), PACKET_LEN + 4);
+    }
+
+    #[test]
+    fn rejected_packet_returns_the_unchanged_storage_owner() {
+        for (mut bytes, expected) in [
+            (REQUEST[..PACKET_LEN - 1].to_vec(), PacketError::Truncated),
+            (REQUEST.to_vec(), PacketError::UnsupportedFormat),
+        ] {
+            if expected == PacketError::UnsupportedFormat {
+                bytes[0] = 1;
+            }
+            let original = bytes.clone();
+            let base = bytes.as_ptr();
+            let Err((error, bytes)) = ArpPacket::from_owner(bytes) else {
+                panic!("malformed packet accepted");
+            };
+            assert_eq!(error, expected);
+            assert_eq!(bytes.as_ptr(), base);
+            assert_eq!(bytes, original);
+        }
+    }
+
+    #[test]
+    fn validates_each_current_owner_slice() {
+        use std::cell::Cell;
+
+        struct Owner<'a> {
+            read_valid: &'a Cell<bool>,
+            write_valid: &'a Cell<bool>,
+            packet: [u8; PACKET_LEN],
+            invalid: [u8; PACKET_LEN],
+        }
+
+        impl AsRef<[u8]> for Owner<'_> {
+            fn as_ref(&self) -> &[u8] {
+                if self.read_valid.get() {
+                    &self.packet
+                } else {
+                    &self.packet[..PACKET_LEN - 1]
+                }
+            }
+        }
+
+        impl AsMut<[u8]> for Owner<'_> {
+            fn as_mut(&mut self) -> &mut [u8] {
+                if self.write_valid.get() {
+                    &mut self.packet
+                } else {
+                    &mut self.invalid
+                }
+            }
+        }
+
+        let read_valid = Cell::new(true);
+        let write_valid = Cell::new(true);
+        let mut packet = ArpPacket::from_owner(Owner {
+            read_valid: &read_valid,
+            write_valid: &write_valid,
+            packet: REQUEST,
+            invalid: [0; PACKET_LEN],
+        })
+        .unwrap_or_else(|(error, _)| panic!("valid owner rejected: {error}"));
+
+        read_valid.set(false);
+        assert!(matches!(packet.view(), Err(PacketError::Truncated)));
+        read_valid.set(true);
+
+        write_valid.set(false);
+        assert!(packet.view().is_ok());
+        assert!(matches!(
+            packet.view_mut(),
+            Err(PacketError::UnsupportedFormat)
+        ));
+        assert_eq!(packet.view().unwrap().as_bytes(), &REQUEST);
+
+        write_valid.set(true);
+        packet.view_mut().unwrap().set_operation(Operation::REPLY);
+        assert_eq!(packet.view().unwrap().operation(), Operation::REPLY);
+        assert_eq!(packet.into_owner().invalid, [0; PACKET_LEN]);
+    }
 
     #[test]
     fn known_request_borrows_original_fields() {
