@@ -49,10 +49,65 @@ impl Capability {
     }
 }
 
+/// A requested native capability is not implemented by the selected backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsupportedCapability {
+    requested: Capability,
+    available: Capability,
+}
+
+impl UnsupportedCapability {
+    /// Returns the full requested capability set.
+    pub const fn requested(self) -> Capability {
+        self.requested
+    }
+
+    /// Returns the available capability set at the time of the check.
+    pub const fn available(self) -> Capability {
+        self.available
+    }
+
+    /// Returns only the requested capabilities that were missing.
+    pub const fn missing(self) -> Capability {
+        Capability(self.requested.0 & !self.available.0)
+    }
+}
+
+impl core::fmt::Display for UnsupportedCapability {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "unsupported native link capabilities: {:#x}",
+            self.missing().0
+        )
+    }
+}
+
+impl core::error::Error for UnsupportedCapability {}
+
+impl Capability {
+    /// Requires every requested capability, reporting the missing set on error.
+    pub const fn require(self, requested: Self) -> Result<(), UnsupportedCapability> {
+        if self.contains(requested) {
+            Ok(())
+        } else {
+            Err(UnsupportedCapability {
+                requested,
+                available: self,
+            })
+        }
+    }
+}
+
 /// Reports native capabilities without implying authorization or device support.
 pub trait CapabilityProvider {
     /// Returns the currently available native capabilities.
     fn capabilities(&self) -> Capability;
+
+    /// Requires every requested capability before attempting a native operation.
+    fn require(&self, requested: Capability) -> Result<(), UnsupportedCapability> {
+        self.capabilities().require(requested)
+    }
 
     /// Checks whether every requested capability is available.
     fn supports(&self, requested: Capability) -> bool {
@@ -63,6 +118,18 @@ pub trait CapabilityProvider {
 #[cfg(test)]
 mod capability_tests {
     use super::*;
+
+    #[test]
+    fn requirement_reports_only_missing_flags() {
+        let available = Capability::MAC_READ;
+        let requested = available.union(Capability::MTU_READ);
+        let error = available.require(requested).unwrap_err();
+        assert_eq!(error.requested(), requested);
+        assert_eq!(error.available(), available);
+        assert_eq!(error.missing(), Capability::MTU_READ);
+        assert!(available.require(available).is_ok());
+        assert!(available.require(Capability::empty()).is_ok());
+    }
 
     #[test]
     fn native_capabilities_are_independent() {
