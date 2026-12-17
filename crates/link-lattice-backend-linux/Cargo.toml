@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Native Linux link control, MAC management and raw Ethernet frame I/O"
+description = "Native Linux link control and MAC management"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 link-lattice-model = { workspace = true, features = ["capabilities"] }

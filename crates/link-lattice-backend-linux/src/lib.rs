@@ -3,9 +3,7 @@
 #![warn(missing_docs)]
 
 mod control;
-mod frame;
 pub use control::{Link, LinkChange, LinkQuery, RouteSocket};
-pub use frame::{FrameMetadata, FrameSocket, PacketType, ReceivedFrame};
 
 use link_lattice_model::{Capability, CapabilityProvider};
 
@@ -23,8 +21,6 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MTU_READ)
             .union(Capability::MTU_MUTATION)
             .union(Capability::ADMIN_STATE)
-            .union(Capability::FRAME_RECEIVE)
-            .union(Capability::FRAME_TRANSMIT)
     }
 }
 
@@ -41,7 +37,5 @@ mod capability_tests {
         assert!(backend.supports(Capability::MTU_READ));
         assert!(backend.supports(Capability::MTU_MUTATION));
         assert!(backend.supports(Capability::ADMIN_STATE));
-        assert!(backend.supports(Capability::FRAME_RECEIVE));
-        assert!(backend.supports(Capability::FRAME_TRANSMIT));
     }
 }

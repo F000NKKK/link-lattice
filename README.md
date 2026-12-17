@@ -20,7 +20,7 @@
 
 ## 📖 Overview
 
-Typed link-layer protocols and replaceable frame I/O backends.
+Typed link-layer protocols and replaceable native link-control providers.
 
 | Capability | Current scope |
 |---|---|
@@ -29,9 +29,8 @@ Typed link-layer protocols and replaceable frame I/O backends.
 | VLAN / QinQ | Borrowed stacked-tag traversal and in-place header encoding |
 | ARP | Borrowed and mutable Ethernet/IPv4 packet views; in-place encoding |
 | Native MAC management | Linux, Darwin and Windows providers |
-| Native frame I/O | Nonblocking Linux AF_PACKET send/receive with caller-owned buffers |
 
-The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Linux raw frame I/O uses a nonblocking AF_PACKET socket and requires CAP_NET_RAW. Darwin and Windows raw frame I/O remain planned. Privileged packet round-trip validation runs against a disposable Linux interface in CI.
+The standalone Ethernet codec still has no external dependencies. Native support uses the typed sets and provider contracts of Cap Potentia Core 0.1.0; this does not imply permissions or device readiness. Windows stages the driver property and explicitly restarts/verifies the adapter. Frame I/O is outside Link: [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns TUN/TAP packet and frame transmission.
 
 ## 🧩 Architecture
 
@@ -49,11 +48,8 @@ Use `link_lattice::arp::ArpPacketRef::parse(&payload)` to inspect an ARP packet,
 `encode_packet()` to serialize into caller-owned storage. The facade's
 `link_lattice::parse_arp(&frame)` also decodes ARP through Ethernet/VLAN frames.
 
-With the Linux feature enabled, `native::FrameSocket::open("eth0")` opens a
-nonblocking raw packet socket. `open_protocol("eth0", 0x0800)` lets the kernel
-filter received frames by EtherType. `try_send(&frame)` transmits from a
-borrowed buffer and `try_receive(&mut buffer)` fills caller-owned storage;
-inspect the returned `truncated` flag before parsing a received frame.
+Pass Ethernet frame bytes or their original owner from a Tunnel TAP device
+to Link's codecs. Link does not open packet sockets or send frames.
 
 Provider implementations now declare `type Set = Capability` using the shared
 Cap Potentia trait. `Capability::require` retains its typed error and is no longer

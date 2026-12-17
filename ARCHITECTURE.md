@@ -57,7 +57,7 @@ error rather than silently degrading.
 
 | Layer | Pure protocol crates | Backend boundary |
 | --- | --- | --- |
-| Link | Ethernet, VLAN, ARP | Frame I/O, native link access |
+| Link | Ethernet, VLAN, ARP | Native link control (MAC, MTU, administrative state); no frame I/O |
 | IP | IPv4, IPv6, ICMPv4/v6, NDP | Raw packet I/O and optional userspace IP processing |
 | Transport | TCP, UDP, SCTP | Native sockets or userspace transport engines |
 | TLS | TLS, DTLS contracts and model | Verified cryptographic/session engines |
@@ -67,8 +67,10 @@ error rather than silently degrading.
 Pure protocol crates do not need three OS-specific counterparts. TLS, QUIC
 and HTTP should reuse lower-layer transport backends rather than reimplement
 Linux/Windows/Darwin socket handling. Net Lattice owns OS network
-configuration; Tunnel Lattice owns native tunnel device management. Do not
-duplicate those responsibilities in the new protocol workspaces.
+configuration; Tunnel Lattice owns native tunnel device management and TUN/TAP
+packet and frame I/O. Link provides the Ethernet/VLAN/ARP representation and
+native link-control mechanisms, not a packet transport. Do not duplicate those
+responsibilities in the new protocol workspaces.
 
 Every backend implements the same applicable contract test suite. Run it
 on each supported native target; verify capability reporting and unsupported
@@ -178,22 +180,17 @@ an explicitly provisioned disposable adapter LUID with NetworkAddress support
 and is not run against a hosted runner's management interface. Its test may
 leave a persistent override on failure, so the fixture must be disposable.
 
-## Native frame I/O
+## Frame I/O ownership
 
-The Linux backend exposes a nonblocking AF_PACKET socket bound to one
-interface. It sends caller-owned Ethernet frames and receives into caller-owned
-buffers, reporting the complete packet length, truncation state, EtherType,
-interface index, packet classification and source hardware address. It does
-not enable promiscuous mode, change interface state, allocate per packet, wait
-for readiness or introduce an async runtime. Callers integrate readiness with
-their selected executor and retain responsibility for parsing the borrowed
-buffer. Opening a raw socket requires CAP_NET_RAW (or equivalent authority).
-The socket can optionally bind a single EtherType so the kernel filters the
-receive queue before userspace processing. Its descriptor implements AsFd,
-allowing readiness registration by an external executor without transferring
-ownership. Linux advertises FRAME_RECEIVE and FRAME_TRANSMIT only after this implementation
-is present; Darwin and Windows do not advertise these capabilities until their
-native packet paths are implemented and tested.
+Link does not open packet sockets, capture frames or transmit Ethernet frames.
+Its codecs operate on caller-provided bytes and retain no device or executor.
+[Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns packet
+and frame I/O for TUN/TAP devices, their readiness and buffer lifetimes.
+Consumers can pass received bytes or their original storage owner to Link's
+Ethernet and ARP codecs and hand encoded bytes to Tunnel for transmission.
+Native link-control operations (MAC, MTU and administrative state) remain
+available independently of packet transport. Link does not advertise transport
+capabilities or create a separate I/O backend.
 
 ## Executable Link workspace boundaries
 
