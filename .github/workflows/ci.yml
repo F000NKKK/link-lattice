@@ -30,6 +30,21 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps
 
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: taiki-e/install-action@cargo-fuzz
+      - name: Fuzz Ethernet and VLAN decoding
+        run: cargo fuzz run ethernet -- -max_total_time=120 -max_len=16384
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ethernet-fuzz-failures
+          path: fuzz/artifacts/
+
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 20
