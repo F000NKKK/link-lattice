@@ -167,6 +167,12 @@ impl RouteSocket {
                 "zero interface index",
             ));
         }
+        if let LinkChange::Mtu(0) = change {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "MTU must be nonzero",
+            ));
+        }
         if let LinkChange::Mac(mac) = change
             && !mac.is_interface_address()
         {
@@ -980,6 +986,30 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires an explicitly provisioned disposable Ethernet link and CAP_NET_ADMIN"]
+    fn real_mtu_round_trip_preserves_administrative_state() {
+        let name = std::env::var("LATTICE_TEST_MAC_INTERFACE")
+            .expect("disposable interface name required");
+        let mut socket = RouteSocket::open().unwrap();
+        let link = socket.get_link(LinkQuery::Name(&name)).unwrap();
+        let before = socket.mtu(link.index).unwrap();
+        let admin_before = socket.admin_up(link.index).unwrap();
+        let target = if before == 1400 { 1401 } else { 1400 };
+
+        socket.set_mtu(link.index, target).unwrap();
+        assert_eq!(socket.mtu(link.index).unwrap(), target);
+        assert_eq!(socket.admin_up(link.index).unwrap(), admin_before);
+
+        socket.set_mtu(link.index, before).unwrap();
+        assert_eq!(socket.mtu(link.index).unwrap(), before);
+        assert_eq!(socket.admin_up(link.index).unwrap(), admin_before);
+        assert_eq!(
+            socket.get_link(LinkQuery::Index(link.index)).unwrap().name,
+            name
+        );
+    }
+
+    #[test]
     fn mtu_helper_matches_the_observed_loopback_link() {
         let mut socket = RouteSocket::open().unwrap();
         let link = socket.get_link(LinkQuery::Name("lo")).unwrap();
@@ -987,6 +1017,17 @@ mod tests {
         assert!(link.mtu > 0);
         let error = socket.set_mtu(0, link.mtu).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn zero_mtu_is_rejected_by_low_level_change_before_kernel_io() {
+        let mut socket = RouteSocket::open().unwrap();
+        let error = socket
+            .set_link(u32::MAX, LinkChange::Mtu(0))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), "MTU must be nonzero");
+        assert_eq!(socket.get_link(LinkQuery::Name("lo")).unwrap().name, "lo");
     }
 
     #[test]
