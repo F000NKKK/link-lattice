@@ -1,0 +1,22 @@
+[package]
+name = "link-lattice-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+link-lattice-ethernet = { path = "../crates/link-lattice-ethernet" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "ethernet"
+path = "fuzz_targets/ethernet.rs"
+test = false
+doc = false
+bench = false
