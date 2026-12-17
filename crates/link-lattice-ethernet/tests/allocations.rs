@@ -61,7 +61,10 @@ fn borrowed_packet_operations_do_not_allocate() {
         }
         let mut frame = EthernetFrameMut::parse(black_box(&mut bytes)).unwrap();
         frame.set_ether_type(EtherType::SERVICE_VLAN);
-        black_box(frame.payload_mut());
+        let mut encapsulated = frame.encapsulated_mut_bounded(2).unwrap();
+        black_box(encapsulated.set_tag_control(0, 42));
+        black_box(encapsulated.payload_mut());
+        black_box(encapsulated.into_payload());
     }
     let allocations = COUNT.with(|count| count.replace(None).unwrap());
     assert_eq!(allocations, 0);

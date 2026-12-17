@@ -51,6 +51,21 @@ pub fn parse_arp<'a>(
     arp::ArpPacketRef::parse(payload.payload()).map_err(ArpFrameError::Packet)
 }
 
+/// Mutably borrows an ARP packet inside Ethernet II, VLAN or QinQ.
+///
+/// Validates the encapsulation and ARP format before granting access to the
+/// original packet bytes. Ethernet addresses, VLAN headers and trailing padding
+/// remain in the caller's storage. No network I/O or allocation is performed.
+pub fn parse_arp_mut<'a>(
+    frame: &'a mut ethernet::EthernetFrameMut<'_>,
+) -> Result<arp::ArpPacketMut<'a>, ArpFrameError> {
+    let payload = frame.encapsulated_mut().map_err(ArpFrameError::Ethernet)?;
+    if payload.ether_type() != ethernet::EtherType::ARP {
+        return Err(ArpFrameError::NotArp);
+    }
+    arp::ArpPacketMut::parse(payload.into_payload()).map_err(ArpFrameError::Packet)
+}
+
 /// Reports capabilities of the selected native backend.
 /// Returns an empty set when no matching native backend is enabled.
 pub fn capabilities() -> Capability {
@@ -112,6 +127,76 @@ mod tests {
             packet.as_bytes().as_ptr(),
             base.wrapping_add(ethernet::HEADER_LEN + 4)
         );
+    }
+
+    #[test]
+    fn mutates_arp_inside_qinq_without_touching_ethernet_headers() {
+        let mut bytes = [0xa5; ethernet::HEADER_LEN + 8 + arp::PACKET_LEN + 2];
+        let tags = [
+            ethernet::VlanTag::new(ethernet::EtherType::SERVICE_VLAN, 100).unwrap(),
+            ethernet::VlanTag::new(ethernet::EtherType::VLAN, 200).unwrap(),
+        ];
+        let payload = ethernet::encode_header(
+            &mut bytes,
+            model::MacAddress::new([2; 6]),
+            model::MacAddress::new([4; 6]),
+            &tags,
+            ethernet::EtherType::ARP,
+        )
+        .unwrap();
+        arp::encode_packet(
+            payload,
+            arp::Operation::REQUEST,
+            model::MacAddress::new([2; 6]),
+            [192, 0, 2, 1],
+            model::MacAddress::new([0; 6]),
+            [192, 0, 2, 2],
+        )
+        .unwrap();
+        let original = bytes;
+        let base = bytes.as_ptr();
+        let mut frame = ethernet::EthernetFrameMut::parse(&mut bytes).unwrap();
+        let mut packet = parse_arp_mut(&mut frame).unwrap();
+        assert_eq!(
+            packet.as_ref().as_bytes().as_ptr(),
+            base.wrapping_add(ethernet::HEADER_LEN + 8)
+        );
+        packet.set_operation(arp::Operation::REPLY);
+        packet.set_target_mac(model::MacAddress::new([6; 6]));
+        assert_eq!(bytes[..22], original[..22]);
+        let frame = ethernet::EthernetFrameRef::parse(&bytes).unwrap();
+        let packet = parse_arp(&frame).unwrap();
+        assert_eq!(packet.operation(), arp::Operation::REPLY);
+        assert_eq!(packet.target_mac(), model::MacAddress::new([6; 6]));
+        assert_eq!(packet.padding(), &[0xa5; 2]);
+    }
+
+    #[test]
+    fn mutable_arp_rejects_invalid_input_without_writing() {
+        let mut bytes = [0; ethernet::HEADER_LEN];
+        bytes[12..14].copy_from_slice(&ethernet::EtherType::IPV4.get().to_be_bytes());
+        let original = bytes;
+        let mut frame = ethernet::EthernetFrameMut::parse(&mut bytes).unwrap();
+        assert!(matches!(parse_arp_mut(&mut frame), Err(ArpFrameError::NotArp)));
+        assert_eq!(bytes, original);
+
+        bytes[12..14].copy_from_slice(&ethernet::EtherType::ARP.get().to_be_bytes());
+        let original = bytes;
+        let mut frame = ethernet::EthernetFrameMut::parse(&mut bytes).unwrap();
+        assert!(matches!(
+            parse_arp_mut(&mut frame),
+            Err(ArpFrameError::Packet(arp::PacketError::Truncated))
+        ));
+        assert_eq!(bytes, original);
+
+        bytes[12..14].copy_from_slice(&ethernet::EtherType::VLAN.get().to_be_bytes());
+        let original = bytes;
+        let mut frame = ethernet::EthernetFrameMut::parse(&mut bytes).unwrap();
+        assert!(matches!(
+            parse_arp_mut(&mut frame),
+            Err(ArpFrameError::Ethernet(ethernet::FrameError::Truncated))
+        ));
+        assert_eq!(bytes, original);
     }
 
     #[test]

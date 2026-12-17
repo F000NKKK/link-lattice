@@ -47,6 +47,10 @@
 `ArpPacketMut::parse(&mut payload)` позволяет менять его адресные поля на месте,
 а `encode_packet()` записывает пакет в предоставленный буфер. Функция фасада
 `link_lattice::parse_arp(&frame)` разбирает ARP внутри Ethernet/VLAN-кадра.
+`EthernetFrameMut::encapsulated_mut()` даёт проверенный изменяемый доступ к TCI
+тегов и внутренней нагрузке; `encapsulated_mut_bounded()` ограничивает глубину
+тегов. `link_lattice::parse_arp_mut(&mut frame)` позволяет изменять ARP внутри
+Ethernet/VLAN/QinQ без перемещения пакета.
 
 Кодеки Link принимают байты Ethernet-кадра или исходного владельца памяти
 из TAP-устройства Tunnel. Link не открывает пакетные сокеты и не отправляет

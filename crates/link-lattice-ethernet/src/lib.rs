@@ -348,6 +348,56 @@ impl<'a> EncapsulatedRef<'a> {
     }
 }
 
+/// Validated mutable VLAN encapsulation borrowing the original frame.
+///
+/// Tag control fields and the innermost payload can be edited in place.
+/// Protocol identifiers and the number of tags cannot be changed through
+/// this view, so its decoded layout remains valid for the duration of the borrow.
+pub struct EncapsulatedMut<'a> {
+    outer_type: EtherType,
+    inner_type: EtherType,
+    tag_bytes: &'a mut [u8],
+    payload: &'a mut [u8],
+}
+
+impl<'a> EncapsulatedMut<'a> {
+    /// EtherType following the final VLAN tag, or the outer type if untagged.
+    pub fn ether_type(&self) -> EtherType {
+        self.inner_type
+    }
+
+    /// Borrows the current tags and payload without releasing the mutable view.
+    pub fn as_ref(&self) -> EncapsulatedRef<'_> {
+        EncapsulatedRef {
+            outer_type: self.outer_type,
+            inner_type: self.inner_type,
+            tag_bytes: self.tag_bytes,
+            payload: self.payload,
+        }
+    }
+
+    /// Replaces the raw TCI of the tag at the outer-to-inner index.
+    ///
+    /// Returns None without changing the frame when the index is out of range.
+    /// All sixteen control bits, including reserved values, are preserved.
+    pub fn set_tag_control(&mut self, index: usize, control: u16) -> Option<()> {
+        let (tags, remainder) = self.tag_bytes.as_chunks_mut::<4>();
+        debug_assert!(remainder.is_empty());
+        tags.get_mut(index)?[..2].copy_from_slice(&control.to_be_bytes());
+        Some(())
+    }
+
+    /// Mutably borrows the innermost payload, possibly including padding.
+    pub fn payload_mut(&mut self) -> &mut [u8] {
+        self.payload
+    }
+
+    /// Consumes the view and returns the original mutable innermost payload.
+    pub fn into_payload(self) -> &'a mut [u8] {
+        self.payload
+    }
+}
+
 /// Mutable Ethernet II frame, preserving header invariants.
 pub struct EthernetFrameMut<'a> {
     header: &'a mut [u8; HEADER_LEN],
@@ -379,6 +429,45 @@ impl<'a> EthernetFrameMut<'a> {
     /// Updates the outer protocol type.
     pub fn set_ether_type(&mut self, kind: EtherType) {
         self.header[12..14].copy_from_slice(&kind.get().to_be_bytes());
+    }
+
+    /// Validates stacked VLAN tags and borrows their controls and inner payload.
+    ///
+    /// No bytes are modified on failure. The view borrows the original frame.
+    pub fn encapsulated_mut(&mut self) -> Result<EncapsulatedMut<'_>, FrameError> {
+        match self.decode_encapsulation_mut::<false>(0) {
+            Ok(inner) => Ok(inner),
+            Err(BoundedFrameError::Frame(error)) => Err(error),
+            Err(BoundedFrameError::TagLimit) => unreachable!("unbounded decoder"),
+        }
+    }
+
+    /// Mutably borrows encapsulation within a caller-defined maximum tag depth.
+    ///
+    /// Uses the same error precedence and tag budget as the read-only decoder.
+    pub fn encapsulated_mut_bounded(
+        &mut self,
+        max_tags: usize,
+    ) -> Result<EncapsulatedMut<'_>, BoundedFrameError> {
+        self.decode_encapsulation_mut::<true>(max_tags)
+    }
+
+    fn decode_encapsulation_mut<const BOUNDED: bool>(
+        &mut self,
+        max_tags: usize,
+    ) -> Result<EncapsulatedMut<'_>, BoundedFrameError> {
+        let (outer_type, inner_type, tag_len) = {
+            let frame = self.as_ref();
+            let inner = frame.decode_encapsulation::<BOUNDED>(max_tags)?;
+            (inner.outer_type, inner.inner_type, inner.tag_bytes.len())
+        };
+        let (tag_bytes, payload) = self.payload.split_at_mut(tag_len);
+        Ok(EncapsulatedMut {
+            outer_type,
+            inner_type,
+            tag_bytes,
+            payload,
+        })
     }
 
     /// Mutably borrows the payload.
@@ -436,6 +525,100 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> EthernetFrame<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mutable_encapsulation_preserves_layout_and_storage() {
+        let mut bytes = [0xa5; HEADER_LEN + 8 + 4];
+        let tags = [
+            VlanTag::new(EtherType::SERVICE_VLAN, 12).unwrap(),
+            VlanTag::new(EtherType::VLAN, 34).unwrap(),
+        ];
+        encode_header(
+            &mut bytes,
+            MacAddress::new([2; 6]),
+            MacAddress::new([4; 6]),
+            &tags,
+            EtherType::IPV4,
+        )
+        .unwrap();
+        let base = bytes.as_ptr();
+        let mut frame = EthernetFrameMut::parse(&mut bytes).unwrap();
+        let mut inner = frame.encapsulated_mut_bounded(2).unwrap();
+        assert_eq!(inner.ether_type(), EtherType::IPV4);
+        assert_eq!(inner.as_ref().tags().len(), 2);
+        assert_eq!(inner.set_tag_control(0, 0xffff), Some(()));
+        assert_eq!(inner.set_tag_control(1, 0x7123), Some(()));
+        assert_eq!(inner.set_tag_control(2, 0), None);
+        assert_eq!(inner.set_tag_control(usize::MAX, 0), None);
+        {
+            let read = inner.as_ref();
+            let mut tags = read.tags();
+            assert_eq!(tags.next().unwrap().control(), 0xffff);
+            assert_eq!(tags.next().unwrap().control(), 0x7123);
+            assert!(tags.next().is_none());
+        }
+        assert_eq!(inner.payload_mut().as_ptr(), base.wrapping_add(22));
+        inner.payload_mut()[0] = 42;
+        let payload = inner.into_payload();
+        payload[1] = 43;
+        assert_eq!(payload.as_ptr(), base.wrapping_add(22));
+        let read = EthernetFrameRef::parse(&bytes).unwrap();
+        assert_eq!(read.destination(), MacAddress::new([2; 6]));
+        assert_eq!(read.source(), MacAddress::new([4; 6]));
+        assert_eq!(read.ether_type(), EtherType::SERVICE_VLAN);
+        let decoded = read.encapsulated().unwrap();
+        assert_eq!(decoded.ether_type(), EtherType::IPV4);
+        assert_eq!(decoded.payload(), &[42, 43, 0xa5, 0xa5]);
+        assert!(
+            decoded
+                .tags()
+                .map(|tag| tag.ether_type())
+                .eq([EtherType::SERVICE_VLAN, EtherType::VLAN])
+        );
+    }
+
+    #[test]
+    fn mutable_encapsulation_rejects_bad_layout_before_mutation() {
+        let mut bytes = [0; HEADER_LEN + 4];
+        bytes[12..14].copy_from_slice(&EtherType::VLAN.get().to_be_bytes());
+        bytes[16..18].copy_from_slice(&EtherType::VLAN.get().to_be_bytes());
+        let original = bytes;
+        let mut frame = EthernetFrameMut::parse(&mut bytes).unwrap();
+        assert!(matches!(
+            frame.encapsulated_mut_bounded(1),
+            Err(BoundedFrameError::TagLimit)
+        ));
+        assert!(matches!(
+            frame.encapsulated_mut(),
+            Err(FrameError::Truncated)
+        ));
+        assert_eq!(bytes, original);
+
+        bytes[16..18].copy_from_slice(&1500u16.to_be_bytes());
+        let original = bytes;
+        let mut frame = EthernetFrameMut::parse(&mut bytes).unwrap();
+        assert!(matches!(
+            frame.encapsulated_mut(),
+            Err(FrameError::NotEthernetIi)
+        ));
+        assert_eq!(bytes, original);
+    }
+
+    #[test]
+    fn mutable_untagged_payload_accepts_zero_tag_budget() {
+        let mut bytes = [0; HEADER_LEN + 1];
+        bytes[12..14].copy_from_slice(&EtherType::ARP.get().to_be_bytes());
+        let base = bytes.as_ptr();
+        let mut frame = EthernetFrameMut::parse(&mut bytes).unwrap();
+        let mut inner = frame.encapsulated_mut_bounded(0).unwrap();
+        assert_eq!(inner.as_ref().tags().len(), 0);
+        assert_eq!(inner.set_tag_control(0, 1), None);
+        assert_eq!(inner.ether_type(), EtherType::ARP);
+        let payload = inner.into_payload();
+        assert_eq!(payload.as_ptr(), base.wrapping_add(HEADER_LEN));
+        payload[0] = 1;
+        assert_eq!(bytes[HEADER_LEN], 1);
+    }
 
     #[test]
     fn header_encoding_round_trips_without_touching_payload() {

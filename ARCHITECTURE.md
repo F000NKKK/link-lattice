@@ -187,7 +187,9 @@ Its codecs operate on caller-provided bytes and retain no device or executor.
 [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) owns packet
 and frame I/O for TUN/TAP devices, their readiness and buffer lifetimes.
 Consumers can pass received bytes or their original storage owner to Link's
-Ethernet and ARP codecs and hand encoded bytes to Tunnel for transmission.
+Ethernet and ARP codecs and hand encoded bytes to Tunnel for transmission. Validated
+mutable encapsulation views permit in-place VLAN control-field and inner
+payload updates without changing the tag stack or moving the storage.
 Native link-control operations (MAC, MTU and administrative state) remain
 available independently of packet transport. Link does not advertise transport
 capabilities or create a separate I/O backend.

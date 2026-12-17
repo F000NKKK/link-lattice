@@ -47,6 +47,10 @@ Use `link_lattice::arp::ArpPacketRef::parse(&payload)` to inspect an ARP packet,
 `ArpPacketMut::parse(&mut payload)` to update its address fields in place, or
 `encode_packet()` to serialize into caller-owned storage. The facade's
 `link_lattice::parse_arp(&frame)` also decodes ARP through Ethernet/VLAN frames.
+`EthernetFrameMut::encapsulated_mut()` validates stacked tags and permits
+in-place TCI and inner-payload mutation; `encapsulated_mut_bounded()` enforces a
+caller-defined tag limit. `link_lattice::parse_arp_mut(&mut frame)` edits ARP
+inside Ethernet/VLAN/QinQ without moving the original packet.
 
 Pass Ethernet frame bytes or their original owner from a Tunnel TAP device
 to Link's codecs. Link does not open packet sockets or send frames.
