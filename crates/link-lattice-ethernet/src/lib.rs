@@ -134,23 +134,11 @@ impl<'a> EthernetFrameRef<'a> {
     /// Decodes stacked IEEE 802.1Q/802.1ad tags without copying.
     /// The original outer type and payload methods retain their semantics.
     pub fn encapsulated(&self) -> Result<EncapsulatedRef<'a>, FrameError> {
-        let outer_type = self.ether_type();
-        let mut kind = outer_type;
-        let mut payload = self.payload();
-        let original = payload;
-        while kind.is_vlan() {
-            let tag = payload.get(..4).ok_or(FrameError::Truncated)?;
-            kind = EtherType::new(u16::from_be_bytes([tag[2], tag[3]]))
-                .ok_or(FrameError::NotEthernetIi)?;
-            payload = &payload[4..];
+        match self.decode_encapsulation::<false>(0) {
+            Ok(inner) => Ok(inner),
+            Err(BoundedFrameError::Frame(error)) => Err(error),
+            Err(BoundedFrameError::TagLimit) => unreachable!("unbounded decoder"),
         }
-        let tag_bytes = &original[..original.len() - payload.len()];
-        Ok(EncapsulatedRef {
-            outer_type,
-            inner_type: kind,
-            tag_bytes,
-            payload,
-        })
     }
 
     /// Decodes encapsulation with a caller-defined maximum VLAN depth.
@@ -161,16 +149,26 @@ impl<'a> EthernetFrameRef<'a> {
         &self,
         max_tags: usize,
     ) -> Result<EncapsulatedRef<'a>, BoundedFrameError> {
+        self.decode_encapsulation::<true>(max_tags)
+    }
+
+    #[inline]
+    fn decode_encapsulation<const BOUNDED: bool>(
+        &self,
+        max_tags: usize,
+    ) -> Result<EncapsulatedRef<'a>, BoundedFrameError> {
         let outer_type = self.ether_type();
         let mut kind = outer_type;
         let original = self.payload();
         let mut payload = original;
         let mut remaining = max_tags;
         while kind.is_vlan() {
-            if remaining == 0 {
-                return Err(BoundedFrameError::TagLimit);
+            if BOUNDED {
+                if remaining == 0 {
+                    return Err(BoundedFrameError::TagLimit);
+                }
+                remaining -= 1;
             }
-            remaining -= 1;
             let tag = payload.get(..4).ok_or(FrameError::Truncated)?;
             kind = EtherType::new(u16::from_be_bytes([tag[2], tag[3]]))
                 .ok_or(FrameError::NotEthernetIi)?;
