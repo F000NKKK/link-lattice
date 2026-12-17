@@ -184,16 +184,20 @@ impl<'a> EncapsulatedRef<'a> {
 
     /// VLAN tags in outer-to-inner order, with no intermediate collection.
     pub fn tags(&self) -> impl ExactSizeIterator<Item = VlanTag> + 'a {
-        let mut kind = self.outer_type;
+        let outer_type = self.outer_type;
         let (tags, remainder) = self.tag_bytes.as_chunks::<4>();
         debug_assert!(remainder.is_empty());
-        tags.iter().map(move |bytes| {
-            let tag = VlanTag {
+        tags.iter().enumerate().map(move |(index, bytes)| {
+            let kind = if index == 0 {
+                outer_type
+            } else {
+                let previous = &tags[index - 1];
+                EtherType(u16::from_be_bytes([previous[2], previous[3]]))
+            };
+            VlanTag {
                 kind,
                 control: u16::from_be_bytes([bytes[0], bytes[1]]),
-            };
-            kind = EtherType(u16::from_be_bytes([bytes[2], bytes[3]]));
-            tag
+            }
         })
     }
 }
@@ -320,6 +324,9 @@ mod tests {
         assert_eq!(frame.ether_type(), EtherType::SERVICE_VLAN);
         assert_eq!(inner.ether_type(), EtherType::IPV6);
         assert_eq!(inner.payload().as_ptr(), bytes[22..].as_ptr());
+        let skipped = inner.tags().nth(1).unwrap();
+        assert_eq!(skipped.ether_type(), EtherType::VLAN);
+        assert_eq!(skipped.id(), 200);
         let mut tags = inner.tags();
         assert_eq!(tags.len(), 2);
         let outer = tags.next().unwrap();
