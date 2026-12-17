@@ -939,7 +939,7 @@ mod tests {
         let mut socket = RouteSocket::open().unwrap();
         let link = socket.get_link(LinkQuery::Name("lo")).unwrap();
         assert_eq!(socket.admin_up(link.index).unwrap(), link.flags & libc::IFF_UP as u32 != 0);
-        assert_eq!(socket.admin_up(link.index).unwrap(), true);
+        assert!(socket.admin_up(link.index).unwrap());
     }
 
     #[test]
