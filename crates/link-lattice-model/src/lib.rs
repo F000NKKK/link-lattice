@@ -6,6 +6,11 @@ mod mac;
 pub use mac::MacAddress;
 
 /// Native link-layer capabilities, independent of permissions and driver policy.
+///
+/// Each flag describes a platform-neutral operation and its contract, never
+/// a particular operating system, driver API, or implementation mechanism.
+/// Backends advertise a flag only when they implement that contract. An absent
+/// flag does not by itself establish that the operating system cannot support it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Capability(u32);
 
@@ -14,8 +19,12 @@ impl Capability {
     pub const MAC_READ: Self = Self(1 << 0);
     /// Request a change to the effective MAC address.
     pub const MAC_MUTATION: Self = Self(1 << 1);
-    /// Stage a persistent MAC configuration through a native mechanism.
-    /// This does not guarantee application or persistence on every device.
+    /// Configure a MAC address in durable interface configuration intended
+    /// to survive interface recreation or system restart.
+    ///
+    /// This is distinct from changing the currently effective address.
+    /// Applying the configuration may require a separate activation step.
+    /// Device support and authorization must still be checked by the operation.
     pub const MAC_PERSISTENT_CONFIGURATION: Self = Self(1 << 2);
     /// Read interface MTU.
     pub const MTU_READ: Self = Self(1 << 3);
