@@ -298,9 +298,8 @@ impl<'a> EthernetFrameMut<'a> {
 
 /// Ethernet frame retaining its original storage owner.
 ///
-/// The default owner is a vector for compatibility. A driver ring slot,
-/// Materia buffer, or other byte owner can instead be moved in directly.
-pub struct EthernetFrame<B = Vec<u8>>(B);
+/// A driver ring slot, Materia buffer, vector, or other byte owner can be moved in directly.
+pub struct EthernetFrame<B>(B);
 
 impl<B: AsRef<[u8]>> EthernetFrame<B> {
     /// Validates and takes ownership, returning the original owner on error.
@@ -326,28 +325,6 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> EthernetFrame<B> {
     /// Mutably borrows the original frame after structural validation.
     pub fn view_mut(&mut self) -> Result<EthernetFrameMut<'_>, FrameError> {
         EthernetFrameMut::parse(self.0.as_mut())
-    }
-}
-
-impl EthernetFrame<Vec<u8>> {
-    /// Validates and takes ownership, returning the original buffer on error.
-    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, (FrameError, Vec<u8>)> {
-        Self::from_owner(bytes)
-    }
-
-    /// Borrows the validated vector-backed frame.
-    pub fn as_ref(&self) -> EthernetFrameRef<'_> {
-        EthernetFrameRef { bytes: &self.0 }
-    }
-
-    /// Mutably borrows the validated vector-backed frame.
-    pub fn as_mut(&mut self) -> EthernetFrameMut<'_> {
-        EthernetFrameMut { bytes: &mut self.0 }
-    }
-
-    /// Returns the original allocation.
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.into_owner()
     }
 }
 
@@ -579,12 +556,12 @@ mod tests {
         let mut bytes = vec![0; 17];
         bytes[12..14].copy_from_slice(&EtherType::IPV4.get().to_be_bytes());
         let ptr = bytes.as_ptr();
-        let mut frame = EthernetFrame::from_bytes(bytes).unwrap();
-        frame.as_mut().set_source(MacAddress::new([1; 6]));
-        frame.as_mut().payload_mut().copy_from_slice(&[1, 2, 3]);
-        assert_eq!(frame.as_ref().source(), MacAddress::new([1; 6]));
-        assert_eq!(frame.as_ref().payload(), &[1, 2, 3]);
-        let bytes = frame.into_bytes();
+        let mut frame = EthernetFrame::from_owner(bytes).unwrap();
+        frame.view_mut().unwrap().set_source(MacAddress::new([1; 6]));
+        frame.view_mut().unwrap().payload_mut().copy_from_slice(&[1, 2, 3]);
+        assert_eq!(frame.view().unwrap().source(), MacAddress::new([1; 6]));
+        assert_eq!(frame.view().unwrap().payload(), &[1, 2, 3]);
+        let bytes = frame.into_owner();
         assert_eq!(bytes.as_ptr(), ptr);
     }
 }
