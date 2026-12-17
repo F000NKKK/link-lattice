@@ -300,6 +300,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exhaustive_outer_type_classification() {
+        let mut bytes = [0; HEADER_LEN];
+        for value in 0..=u16::MAX {
+            bytes[12..14].copy_from_slice(&value.to_be_bytes());
+            match EthernetFrameRef::parse(&bytes) {
+                Ok(frame) => {
+                    assert!(value >= 1536);
+                    assert_eq!(frame.ether_type().get(), value);
+                }
+                Err(error) => {
+                    assert!(value < 1536);
+                    assert_eq!(error, FrameError::NotEthernetIi);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_truncated_vlan_prefix_is_rejected() {
+        let mut bytes = [0; HEADER_LEN + 12];
+        bytes[12..14].copy_from_slice(&0x88a8u16.to_be_bytes());
+        bytes[16..18].copy_from_slice(&0x8100u16.to_be_bytes());
+        bytes[20..22].copy_from_slice(&0x88a8u16.to_be_bytes());
+        bytes[24..26].copy_from_slice(&0x0800u16.to_be_bytes());
+        for len in 0..bytes.len() {
+            if len < HEADER_LEN {
+                assert!(matches!(
+                    EthernetFrameRef::parse(&bytes[..len]),
+                    Err(FrameError::Truncated)
+                ));
+            } else {
+                let frame = EthernetFrameRef::parse(&bytes[..len]).unwrap();
+                assert!(matches!(frame.encapsulated(), Err(FrameError::Truncated)));
+            }
+        }
+        let frame = EthernetFrameRef::parse(&bytes).unwrap();
+        let inner = frame.encapsulated().unwrap();
+        assert_eq!(inner.tags().len(), 3);
+        assert_eq!(inner.ether_type(), EtherType::IPV4);
+        assert!(inner.payload().is_empty());
+    }
+
+    #[test]
     fn rejects_invalid_headers() {
         assert!(matches!(
             EthernetFrameRef::parse(&[0; 13]),
