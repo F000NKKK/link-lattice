@@ -226,7 +226,7 @@ fn registry_string(key: &Key, name: &str) -> io::Result<String> {
 }
 
 fn decode_registry_string(buffer: &[u16], size: u32) -> io::Result<String> {
-    if size < 2 || size % 2 != 0 {
+    if size < 2 || !size.is_multiple_of(2) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let units = buffer
