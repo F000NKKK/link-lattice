@@ -4,7 +4,8 @@
 
 mod mac;
 pub use mac::{
-    configure_mac_address, mac_address, mac_from_physical_address, restart_and_verify_mac_address,
+    admin_up, configure_mac_address, mac_address, mac_from_physical_address, mtu,
+    restart_and_verify_mac_address, set_admin_up,
 };
 
 use link_lattice_model::{Capability, CapabilityProvider};
@@ -19,6 +20,8 @@ impl CapabilityProvider for NativeCapabilities {
         Capability::MAC_READ
             .union(Capability::MAC_MUTATION)
             .union(Capability::MAC_CONFIGURATION)
+            .union(Capability::MTU_READ)
+            .union(Capability::ADMIN_STATE)
     }
 }
 
@@ -32,8 +35,8 @@ mod capability_tests {
         assert!(backend.supports(Capability::MAC_READ));
         assert!(backend.supports(Capability::MAC_MUTATION));
         assert!(backend.supports(Capability::MAC_CONFIGURATION));
-        assert!(!backend.supports(Capability::MTU_READ));
+        assert!(backend.supports(Capability::MTU_READ));
         assert!(!backend.supports(Capability::MTU_MUTATION));
-        assert!(!backend.supports(Capability::ADMIN_STATE));
+        assert!(backend.supports(Capability::ADMIN_STATE));
     }
 }
