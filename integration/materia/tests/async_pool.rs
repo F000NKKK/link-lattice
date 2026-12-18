@@ -1,6 +1,10 @@
 use async_lattice::memory::AsyncSlabPool;
-use link_lattice_ethernet::{EthernetFrame, EtherType};
-use std::{alloc::Layout, future::Future, task::{Context, Poll, Waker}};
+use link_lattice_ethernet::{EtherType, EthernetFrame};
+use std::{
+    alloc::Layout,
+    future::Future,
+    task::{Context, Poll, Waker},
+};
 
 #[test]
 fn frame_ownership_preserves_async_pool_backpressure() {
@@ -18,9 +22,14 @@ fn frame_ownership_preserves_async_pool_backpressure() {
     assert!(successor.as_mut().poll(&mut cx).is_pending());
     drop(cancelled);
     std::thread::spawn(move || {
-        assert_eq!(frame.view().unwrap().destination_bytes().as_ptr() as usize, pointer);
+        assert_eq!(
+            frame.view().unwrap().destination_bytes().as_ptr() as usize,
+            pointer
+        );
         drop(frame);
-    }).join().unwrap();
+    })
+    .join()
+    .unwrap();
     let Poll::Ready(Ok(lease)) = successor.as_mut().poll(&mut cx) else {
         panic!("cancelled waiter stranded packet capacity");
     };

@@ -60,7 +60,9 @@ jobs:
             *) exit 2 ;;
           esac
           cargo test -p link-lattice --no-default-features --features "$foreign"
+      - run: cargo fmt --manifest-path integration/materia/Cargo.toml --check
       - run: cargo test --manifest-path integration/materia/Cargo.toml
+      - run: cargo clippy --manifest-path integration/materia/Cargo.toml --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps
 

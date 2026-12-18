@@ -8,9 +8,8 @@ fn pooled_frame_preserves_storage_and_releases_slot() {
     let mut lease = pool.try_acquire().unwrap();
     lease.as_mut()[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
     let pointer = lease.as_ref().as_ptr();
-    let mut frame = EthernetFrame::from_owner(lease).unwrap_or_else(|(error, _)| {
-        panic!("valid pooled frame rejected: {error}")
-    });
+    let mut frame = EthernetFrame::from_owner(lease)
+        .unwrap_or_else(|(error, _)| panic!("valid pooled frame rejected: {error}"));
     frame.view_mut().unwrap().set_ether_type(EtherType::IPV6);
     assert_eq!(frame.view().unwrap().ether_type(), EtherType::IPV6);
     assert_eq!(frame.view().unwrap().destination_bytes().as_ptr(), pointer);

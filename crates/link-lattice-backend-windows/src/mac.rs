@@ -13,8 +13,9 @@ use windows_sys::{
                 MIB_IPINTERFACE_ROW, SetIfEntry, SetIpInterfaceEntry,
             },
             Ndis::{
-                MediaConnectStateConnected, MediaConnectStateDisconnected,
-                MediaConnectStateUnknown, NET_LUID_LH,
+                MediaConnectStateConnected as MEDIA_CONNECT_STATE_CONNECTED,
+                MediaConnectStateDisconnected as MEDIA_CONNECT_STATE_DISCONNECTED,
+                MediaConnectStateUnknown as MEDIA_CONNECT_STATE_UNKNOWN, NET_LUID_LH,
             },
         },
         Networking::WinSock::{AF_INET, AF_INET6},
@@ -109,9 +110,9 @@ pub fn admin_up(luid: u64) -> io::Result<bool> {
 /// are not interpreted as a disconnected link.
 fn decode_carrier_state(state: i32) -> Option<bool> {
     match state {
-        MediaConnectStateConnected => Some(true),
-        MediaConnectStateDisconnected => Some(false),
-        MediaConnectStateUnknown => None,
+        MEDIA_CONNECT_STATE_CONNECTED => Some(true),
+        MEDIA_CONNECT_STATE_DISCONNECTED => Some(false),
+        MEDIA_CONNECT_STATE_UNKNOWN => None,
         _ => None,
     }
 }
@@ -431,12 +432,15 @@ mod tests {
 
     #[test]
     fn carrier_state_decoding_keeps_unknown_distinct_from_disconnected() {
-        assert_eq!(decode_carrier_state(MediaConnectStateConnected), Some(true));
         assert_eq!(
-            decode_carrier_state(MediaConnectStateDisconnected),
+            decode_carrier_state(MEDIA_CONNECT_STATE_CONNECTED),
+            Some(true)
+        );
+        assert_eq!(
+            decode_carrier_state(MEDIA_CONNECT_STATE_DISCONNECTED),
             Some(false)
         );
-        assert_eq!(decode_carrier_state(MediaConnectStateUnknown), None);
+        assert_eq!(decode_carrier_state(MEDIA_CONNECT_STATE_UNKNOWN), None);
         assert_eq!(decode_carrier_state(i32::MAX), None);
     }
 

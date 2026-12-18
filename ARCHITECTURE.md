@@ -22,6 +22,34 @@ boundary explicitly before migration, not in Ethernet or IP merely because
 domains eventually resolve to IP. DNS wire names (including non-hostname
 labels), DNSSEC canonicalization and DNS-specific precedence remain DNS concerns.
 
+## Link ownership and migration boundary
+
+| Current consumer | Canonical in Link | Stays in the consumer |
+| --- | --- | --- |
+| Net Lattice | MAC and native decoding of hardware addresses; read and control one interface's link attributes (MAC, device MTU, administrative state, carrier observation). Net already reuses the MAC type; Darwin already delegates MTU writes to Link. Replace remaining equivalent native operations where they can preserve interface identity and platform semantics. | Interface inventory and event subscriptions, namespaces, IP addresses, routes, rules, kernel neighbor tables, policy and multi-operation transactions. Net interprets and assembles snapshots, not the other way around. |
+| Tunnel Lattice | Ethernet II, EtherType, VLAN/QinQ and ARP wire views; device-independent link attribute operations. Tunnel already uses Link's Ethernet view, MAC type and Linux/Darwin helpers. Remove any remaining equivalent L2 codec or helper only after verifying the native contract. | TUN/TAP, utun and Wintun creation, rings, queues, async packet I/O, scatter/gather device I/O, native packet prefixes, device/session lifetime, IP validation and MTU policy. TAP hands its original packet owner to Link; utun headers are not Ethernet headers. |
+| DNS Lattice | No production DNS responsibility moves. The ecosystem test already composes a borrowed Ethernet view with IP, UDP and DNS views. Any duplicated Ethernet/VLAN/ARP wire logic in integration fixtures should use Link. | DNS codecs, name resolution, caching, DNSSEC, deadlines and DNS protocol adapters; client/server integration stays above Transport/TLS/HTTP/QUIC. |
+| IP, Transport, TLS, QUIC, HTTP and SDK | Only genuine L2 wire primitives or duplicate L2 models, if found; call Link rather than duplicating them. | IP headers/checksums, ICMP and IPv6 NDP in IP; TCP/UDP/SCTP and sockets in Transport; session and application protocol semantics in their owning layers; composition in SDK. |
+
+Link owns wire-format ARP, not a neighbor cache or reachability policy.
+Linux Link control owns the rtnetlink operations for one device's link attributes,
+not generic Netlink routing, dumps or multicast event handling. Carrier is an
+observation, distinct from administrative state. Native packet I/O on TUN/TAP
+stays in Tunnel; there is no raw packet socket, hidden worker or runtime in Link.
+General-purpose leases and pools belong to Materia; the executor, readiness
+and cancellation belong to Async. The standalone `integration/materia`
+workspace tests both published 0.5.0 families without pulling either into
+production Link packages.
+
+The first remaining code candidate is the native request encoder used by
+Linux Net's `interface_config_to_link_change`: move equivalent encoding
+into Link only once a single `RTM_NEWLINK` can still carry MTU and
+administrative state together. Do not replace it with two independent
+mutations. Preserve partial-application and namespace semantics; Net keeps
+snapshot re-read and compensation. On Windows, compare the per-IP-family
+MTU writes separately from observed link MTU, and preserve the behavior
+when one family is missing or only one write succeeds.
+
 ## Common workspace and backend architecture
 
 Net Lattice's model/platform/backend separation is the reference design for
