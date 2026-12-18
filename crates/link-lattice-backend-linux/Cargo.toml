@@ -8,7 +8,8 @@ repository.workspace = true
 description = "Native Linux link control and MAC management"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-link-lattice-model = { workspace = true, features = ["capabilities"] }
+link-lattice-model.workspace = true
+link-lattice-platform.workspace = true
 libc = "0.2.189"
 netlink-packet-core = { version = "0.9.0", default-features = false }
 netlink-packet-route = { version = "0.34.0", default-features = false }

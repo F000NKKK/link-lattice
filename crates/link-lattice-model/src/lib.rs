@@ -4,11 +4,3 @@
 
 mod mac;
 pub use mac::MacAddress;
-
-#[cfg(feature = "capabilities")]
-mod capabilities;
-
-#[cfg(feature = "capabilities")]
-pub use capabilities::{
-    Addition, AdditionProvider, Capability, CapabilityProvider, DescribedSet, UnsupportedCapability,
-};

@@ -8,7 +8,7 @@ pub use mac::{
     restart_and_verify_mac_address, set_admin_up, set_mtu,
 };
 
-use link_lattice_model::{Capability, CapabilityProvider};
+use link_lattice_platform::{Capability, CapabilityProvider, LinkControl};
 
 /// Native backend capability descriptor.
 /// Flags describe implemented mechanisms, not device-specific authorization.
@@ -26,6 +26,37 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MTU_MUTATION)
             .union(Capability::ADMIN_STATE)
             .union(Capability::CARRIER_READ)
+    }
+}
+
+impl LinkControl for NativeCapabilities {
+    type Interface = u64;
+
+    fn mac_address(
+        &mut self,
+        interface: &Self::Interface,
+    ) -> std::io::Result<link_lattice_model::MacAddress> {
+        mac::mac_address(*interface)
+    }
+
+    fn mtu(&mut self, interface: &Self::Interface) -> std::io::Result<u32> {
+        mac::mtu(*interface)
+    }
+
+    fn admin_up(&mut self, interface: &Self::Interface) -> std::io::Result<bool> {
+        mac::admin_up(*interface)
+    }
+
+    fn carrier_up(&mut self, interface: &Self::Interface) -> std::io::Result<Option<bool>> {
+        mac::carrier_up(*interface)
+    }
+
+    fn set_mtu(&mut self, interface: &Self::Interface, mtu: u32) -> std::io::Result<()> {
+        mac::set_mtu(*interface, mtu).map(drop)
+    }
+
+    fn set_admin_up(&mut self, interface: &Self::Interface, up: bool) -> std::io::Result<()> {
+        mac::set_admin_up(*interface, up).map(drop)
     }
 }
 

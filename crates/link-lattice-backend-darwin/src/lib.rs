@@ -10,7 +10,7 @@ pub use mac::{
 };
 
 #[cfg(target_os = "macos")]
-use link_lattice_model::{Capability, CapabilityProvider};
+use link_lattice_platform::{Capability, CapabilityProvider, LinkControl};
 
 /// Native backend capability descriptor.
 /// Flags describe implemented mechanisms, not device-specific authorization.
@@ -28,6 +28,34 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MTU_READ)
             .union(Capability::MTU_MUTATION)
             .union(Capability::ADMIN_STATE)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl LinkControl for NativeCapabilities {
+    type Interface = str;
+
+    fn mac_address(
+        &mut self,
+        interface: &Self::Interface,
+    ) -> std::io::Result<link_lattice_model::MacAddress> {
+        mac::mac_address(interface)
+    }
+
+    fn mtu(&mut self, interface: &Self::Interface) -> std::io::Result<u32> {
+        mac::mtu(interface)
+    }
+
+    fn admin_up(&mut self, interface: &Self::Interface) -> std::io::Result<bool> {
+        mac::admin_up(interface)
+    }
+
+    fn set_mtu(&mut self, interface: &Self::Interface, mtu: u32) -> std::io::Result<()> {
+        mac::set_mtu(interface, mtu)
+    }
+
+    fn set_admin_up(&mut self, interface: &Self::Interface, up: bool) -> std::io::Result<()> {
+        mac::set_admin_up(interface, up)
     }
 }
 

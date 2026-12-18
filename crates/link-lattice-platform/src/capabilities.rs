@@ -39,7 +39,7 @@ additions! {
     /// Link currently declares no alternatives; discovery never enables one.
     ///
     /// ```compile_fail
-    /// use link_lattice_model::{Addition, Capability};
+    /// use link_lattice_platform::{Addition, Capability};
     /// let _ = Capability::MAC_READ.require(Addition::empty());
     /// ```
     pub Addition: u32 {}

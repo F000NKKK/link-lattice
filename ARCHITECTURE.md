@@ -231,17 +231,14 @@ capabilities or create a separate I/O backend.
 
 ## Executable Link workspace boundaries
 
-The seven-crate Link workspace is checked by [scripts/check_architecture.py](scripts/check_architecture.py).
-Model exposes the Cap Potentia Core capability contracts via its default
-`capabilities` feature. Ethernet and ARP depend on Model with defaults disabled,
-so their standalone graphs remain dependency-free outside Link. The Linux,
-Darwin and Windows backends depend on Model and their own target-specific
-system bindings. The facade uses Model, Ethernet and ARP unconditionally and
-selects only the matching optional native provider. Default features are
-empty. The checker verifies declared edges, target predicates, dependency
-feature requests, default-feature policy and internal package identity;
-new crates or changed declarations require review. It does not prove
-transitive dependency identity or native behavior.
+The eight-crate Link workspace is checked by [scripts/check_architecture.py](scripts/check_architecture.py).
+Model owns value types only; Ethernet and ARP depend on Model without a runtime
+or capability engine. Platform owns the common `LinkControl` contract,
+configuration validation and Cap Potentia declarations. Native backends
+implement it using the existing OS operations. Interface identities are native
+(index, name or LUID), and explicit Windows MAC configuration/activation
+does not acquire an implicit restart through Platform. The facade composes
+Model, Platform and codecs and selects only a matching native backend.
 
 The independent architecture CI job uses Rust 1.100, the workspace MSRV.
 Run from the root with Python 3 and Cargo:

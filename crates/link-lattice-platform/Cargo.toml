@@ -1,0 +1,13 @@
+[package]
+name = "link-lattice-platform"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Portable link control contracts and capabilities for Lattice"
+readme = "README.md"
+
+[dependencies]
+link-lattice-model.workspace = true
+cap-potentia-core.workspace = true

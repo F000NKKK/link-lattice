@@ -8,7 +8,8 @@ repository.workspace = true
 description = "Native Windows adapter MAC observation and driver configuration"
 
 [target.'cfg(windows)'.dependencies]
-link-lattice-model = { workspace = true, features = ["capabilities"] }
+link-lattice-model.workspace = true
+link-lattice-platform.workspace = true
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Devices_DeviceAndDriverInstallation",

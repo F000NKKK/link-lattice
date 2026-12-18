@@ -1,4 +1,5 @@
 use link_lattice_model::MacAddress;
+use link_lattice_platform::validate_interface_mac;
 use std::{io, mem, ptr};
 use windows_sys::{
     Win32::{
@@ -86,12 +87,7 @@ fn decode(bytes: &[u8], len: u32) -> io::Result<MacAddress> {
 }
 
 fn configured_address(mac: MacAddress) -> io::Result<Vec<u16>> {
-    if !mac.is_interface_address() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "MAC must be nonzero unicast",
-        ));
-    }
+    validate_interface_mac(mac)?;
     Ok(wide(&mac.to_string().replace(':', "")))
 }
 

@@ -5,7 +5,7 @@
 mod control;
 pub use control::{Link, LinkChange, LinkQuery, RouteSocket, link_config_message};
 
-use link_lattice_model::{Capability, CapabilityProvider};
+use link_lattice_platform::{Capability, CapabilityProvider, LinkControl};
 
 /// Native backend capability descriptor.
 /// Flags describe implemented mechanisms, not device-specific authorization.
@@ -22,6 +22,45 @@ impl CapabilityProvider for NativeCapabilities {
             .union(Capability::MTU_MUTATION)
             .union(Capability::ADMIN_STATE)
             .union(Capability::CARRIER_READ)
+    }
+}
+
+impl CapabilityProvider for RouteSocket {
+    type Set = Capability;
+
+    fn capabilities(&self) -> Capability {
+        NativeCapabilities.capabilities()
+    }
+}
+
+impl LinkControl for RouteSocket {
+    type Interface = u32;
+
+    fn mac_address(
+        &mut self,
+        interface: &Self::Interface,
+    ) -> std::io::Result<link_lattice_model::MacAddress> {
+        RouteSocket::mac_address(self, *interface)
+    }
+
+    fn mtu(&mut self, interface: &Self::Interface) -> std::io::Result<u32> {
+        RouteSocket::mtu(self, *interface)
+    }
+
+    fn admin_up(&mut self, interface: &Self::Interface) -> std::io::Result<bool> {
+        RouteSocket::admin_up(self, *interface)
+    }
+
+    fn carrier_up(&mut self, interface: &Self::Interface) -> std::io::Result<Option<bool>> {
+        RouteSocket::carrier_up(self, *interface)
+    }
+
+    fn set_mtu(&mut self, interface: &Self::Interface, mtu: u32) -> std::io::Result<()> {
+        RouteSocket::set_mtu(self, *interface, mtu)
+    }
+
+    fn set_admin_up(&mut self, interface: &Self::Interface, up: bool) -> std::io::Result<()> {
+        RouteSocket::set_admin_up(self, *interface, up)
     }
 }
 

@@ -36,6 +36,8 @@ The standalone Ethernet codec still has no external dependencies. Native support
 
 Model and Ethernet codec are independent of platform-specific providers. The facade composes these layers without requiring an executor.
 
+The shared `link_lattice::platform::LinkControl` contract exposes MAC reads, MTU, administrative state and carrier observation. Native capabilities use Cap Potentia. Direct users of the old `link_lattice_model::Capability` import it from `link_lattice_platform`; the facade still exports it.
+
 ## 🎓 Usage
 
 Use `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` to validate a frame, then `encapsulated()` to inspect inner EtherType, VLAN tags and the borrowed payload.

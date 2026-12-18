@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 FACADE = "link-lattice"
 MODEL = FACADE + "-model"
+PLATFORM = FACADE + "-platform"
 CODEC = FACADE + "-ethernet"
 ARP = FACADE + "-arp"
 LINUX = FACADE + "-backend-linux"
@@ -23,17 +24,17 @@ TARGETS = {
 CAPABILITY_ENGINE = "cap-potentia-core"
 NETLINK = {"netlink-packet-core", "netlink-packet-route", "netlink-sys"}
 POLICY = {
-    MODEL: {(CAPABILITY_ENGINE, None, True)},
+    MODEL: set(),
+    PLATFORM: {(MODEL, None, False), (CAPABILITY_ENGINE, None, False)},
     CODEC: {(MODEL, None, False)},
     ARP: {(MODEL, None, False)},
-    LINUX: {(name, TARGETS[LINUX], False) for name in NETLINK | {MODEL, "libc"}},
-    DARWIN: {(name, TARGETS[DARWIN], False) for name in (MODEL, "libc")},
-    WINDOWS: {(name, TARGETS[WINDOWS], False) for name in (MODEL, "windows-sys")},
-    FACADE: {(MODEL, None, False), (CODEC, None, False), (ARP, None, False),
+    LINUX: {(name, TARGETS[LINUX], False) for name in NETLINK | {MODEL, PLATFORM, "libc"}},
+    DARWIN: {(name, TARGETS[DARWIN], False) for name in (MODEL, PLATFORM, "libc")},
+    WINDOWS: {(name, TARGETS[WINDOWS], False) for name in (MODEL, PLATFORM, "windows-sys")},
+    FACADE: {(MODEL, None, False), (PLATFORM, None, False), (CODEC, None, False), (ARP, None, False),
              *((name, cfg, True) for name, cfg in TARGETS.items())},
 }
 FEATURES = {
-    MODEL: {"default": {"capabilities"}, "capabilities": {f"dep:{CAPABILITY_ENGINE}"}},
     FACADE: {
         "linux": {f"dep:{LINUX}"},
         "macos": {f"dep:{DARWIN}"},
@@ -41,7 +42,6 @@ FEATURES = {
     },
 }
 DEP_FEATURES = {
-    **{(name, MODEL): {"capabilities"} for name in (FACADE, LINUX, DARWIN, WINDOWS)},
     (WINDOWS, "windows-sys"): {
         "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation",
         "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
@@ -50,8 +50,8 @@ DEP_FEATURES = {
 }
 NO_DEFAULTS = (
     {(LINUX, name) for name in NETLINK}
-    | {(name, MODEL) for name in (FACADE, CODEC, ARP, LINUX, DARWIN, WINDOWS)}
-    | {(MODEL, CAPABILITY_ENGINE)}
+    | {(name, MODEL) for name in (FACADE, CODEC, ARP, PLATFORM, LINUX, DARWIN, WINDOWS)}
+    | {(PLATFORM, CAPABILITY_ENGINE)}
 )
 
 
@@ -158,8 +158,8 @@ class BoundaryTests(unittest.TestCase):
                            ("path", "/tmp/local-cap-potentia")):
             with self.subTest(key=key):
                 data = fixture()
-                model = next(p for p in data["packages"] if p["name"] == MODEL)
-                next(d for d in model["dependencies"] if d["name"] == CAPABILITY_ENGINE)[key] = value
+                platform = next(p for p in data["packages"] if p["name"] == PLATFORM)
+                next(d for d in platform["dependencies"] if d["name"] == CAPABILITY_ENGINE)[key] = value
                 self.assertTrue(any("published crates.io" in e for e in violations(data)))
 
     def test_codec_cannot_enable_capability_engine(self):
@@ -169,6 +169,18 @@ class BoundaryTests(unittest.TestCase):
     def test_arp_cannot_enable_capability_engine(self):
         self.dependency(ARP, MODEL)["features"] = ["capabilities"]
         self.assertTrue(any("unexpected feature requests" in e for e in violations(self.data)))
+
+    def test_platform_cannot_depend_on_a_native_backend(self):
+        self.package(PLATFORM)["dependencies"].append({
+            "name": LINUX, "kind": None, "optional": False, "target": None,
+        })
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_codec_cannot_depend_on_platform(self):
+        self.package(CODEC)["dependencies"].append({
+            "name": PLATFORM, "kind": None, "optional": False, "target": None,
+        })
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
 
     def test_codec_reverse_edge(self):
         self.package(CODEC)["dependencies"].append({

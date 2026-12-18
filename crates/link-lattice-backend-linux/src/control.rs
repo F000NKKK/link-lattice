@@ -30,6 +30,7 @@ use std::{
 };
 
 use link_lattice_model::MacAddress;
+use link_lattice_platform::validate_interface_mac;
 use netlink_packet_core::{
     NLM_F_ACK, NLM_F_REQUEST, NetlinkBuffer, NetlinkHeader, NetlinkMessage, NetlinkPayload,
 };
@@ -176,13 +177,8 @@ impl RouteSocket {
                 "MTU must be nonzero",
             ));
         }
-        if let LinkChange::Mac(mac) = change
-            && !mac.is_interface_address()
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "MAC must be nonzero unicast",
-            ));
+        if let LinkChange::Mac(mac) = change {
+            validate_interface_mac(mac)?;
         }
         let sequence = self.next_sequence();
         self.exchange(&encode_change(index, change, sequence), sequence)

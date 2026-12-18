@@ -1,4 +1,5 @@
 use link_lattice_model::MacAddress;
+use link_lattice_platform::validate_interface_mac;
 use std::{
     io, mem,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
@@ -190,12 +191,7 @@ pub fn mac_address(name: &str) -> io::Result<MacAddress> {
 /// preserved. Does not change administrative state or any peer interface.
 pub fn set_mac_address(name: &str, mac: MacAddress) -> io::Result<()> {
     let mut req = request(name)?;
-    if !mac.is_interface_address() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "MAC must be nonzero unicast",
-        ));
-    }
+    validate_interface_mac(mac)?;
     let socket = control_socket()?;
     req.ifr_ifru.ifru_addr = encode(mac);
     // SAFETY: the descriptor and named ifreq remain live during the ioctl.

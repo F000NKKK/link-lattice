@@ -36,6 +36,8 @@
 
 Модель и кодек независимы от платформенных провайдеров. Фасад объединяет слои без обязательного исполнителя.
 
+Общий контракт `link_lattice::platform::LinkControl` описывает чтение MAC, MTU, административное состояние и наблюдение carrier. Возможности используют Cap Potentia. Прямой импорт `link_lattice_model::Capability` переехал в `link_lattice_platform`; экспорт фасада сохранён.
+
 ## 🎓 Использование
 
 `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` разбирает кадр, `encapsulated()` предоставляет внутренний EtherType, теги VLAN и заимствованную нагрузку.

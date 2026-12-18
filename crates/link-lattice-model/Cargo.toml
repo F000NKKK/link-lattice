@@ -6,10 +6,3 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Typed link-layer networking for Lattice."
-
-[features]
-default = ["capabilities"]
-capabilities = ["dep:cap-potentia-core"]
-
-[dependencies]
-cap-potentia-core = { workspace = true, optional = true }

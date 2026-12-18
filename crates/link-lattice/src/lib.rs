@@ -12,7 +12,8 @@ pub use link_lattice_backend_linux as native;
 #[cfg(all(windows, feature = "windows"))]
 pub use link_lattice_backend_windows as native;
 
-pub use model::{Capability, CapabilityProvider};
+pub use link_lattice_platform as platform;
+pub use platform::{Capability, CapabilityProvider, LinkControl};
 
 /// Failure to locate or decode ARP inside an Ethernet frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
