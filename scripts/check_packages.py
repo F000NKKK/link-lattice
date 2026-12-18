@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Check that each publishable workspace archive ships its current README."""
+"""Verify packaged READMEs and run the facade example from packaged crates."""
 
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tarfile
+from tempfile import TemporaryDirectory
 
 
 def check_package(archive: Path, readme: Path) -> None:
@@ -19,6 +21,48 @@ def check_package(archive: Path, readme: Path) -> None:
         with package.extractfile(members[0]) as packaged:
             if packaged.read() != readme.read_bytes():
                 raise ValueError(f"{archive.name}: README.md differs from the crate source")
+
+
+def run_example(archives: dict[str, Path]) -> None:
+    with TemporaryDirectory(prefix="link-archive-smoke-") as directory:
+        root = Path(directory)
+        for archive in archives.values():
+            with tarfile.open(archive, "r:gz") as package:
+                package.extractall(root / "archives", filter="data")
+
+        facade = archives["link-lattice"].stem
+        readme = (root / "archives" / facade / "README.md").read_text(encoding="utf-8")
+        example = re.search(r"^## Quick start\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
+        snippets = re.findall(r"^```rust\n(.*?)^```$", example[1] if example else "", re.M | re.S)
+        if len(snippets) != 1:
+            raise ValueError("the packaged facade Quick start must have one Rust example")
+
+        version = facade.removeprefix("link-lattice-")
+        feature = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
+        manifest = (
+            '[package]\nname = "link-archive-smoke"\nversion = "0.0.0"\nedition = "2024"\n'
+            f'\n[dependencies]\nlink-lattice = {{ version = "={version}", default-features = false }}\n'
+        )
+        if feature:
+            manifest += f'\n[features]\nnative = ["link-lattice/{feature}"]\n'
+        manifest += "\n[patch.crates-io]\n"
+        manifest += "".join(
+            f'{name} = {{ path = "archives/{archive.stem}" }}\n'
+            for name, archive in archives.items()
+        )
+        (root / "Cargo.toml").write_text(manifest, encoding="utf-8")
+        (root / "src").mkdir()
+        (root / "src" / "main.rs").write_text(snippets[0], encoding="utf-8")
+
+        subprocess.run(["cargo", "run", "--quiet"], cwd=root, check=True)
+        print("packaged facade Quick start: passed", flush=True)
+        if feature:
+            subprocess.run(
+                ["cargo", "run", "--quiet", "--locked", "--features", "native"],
+                cwd=root,
+                check=True,
+            )
+            print(f"packaged facade Quick start with {feature}: passed", flush=True)
 
 
 def main() -> None:
@@ -38,13 +82,19 @@ def main() -> None:
     ]
     if not packages:
         raise ValueError("no publishable workspace packages")
+    verified = {}
     for package in sorted(packages, key=lambda package: package["name"]):
         name = f'{package["name"]}-{package["version"]}'
         if package["readme"] != "README.md":
             raise ValueError(f"{name}: expected a crate-local README.md")
         archive = archives / f"{name}.crate"
         check_package(archive, Path(package["manifest_path"]).parent / "README.md")
-        print(f"verified {archive.name}: README.md")
+        verified[package["name"]] = archive
+        print(f"verified {archive.name}: README.md", flush=True)
+
+    if "link-lattice" not in verified:
+        raise ValueError("the publishable facade package is missing")
+    run_example(verified)
 
 
 if __name__ == "__main__":

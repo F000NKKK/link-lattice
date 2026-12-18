@@ -22,7 +22,10 @@ change public API compatibility without authorization.
 ## Release verification
 
 Run the following from a fresh checkout. The root lockfile is not tracked;
-generate it before starting the locked preflight.
+generate it before starting the locked preflight. Use Python 3.12 or newer
+for archive verification. The checker runs the facade example from the packaged
+README in an external project, first without native features, then with the host
+backend when available.
 
 ```sh
 cargo generate-lockfile
