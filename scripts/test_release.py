@@ -1,0 +1,91 @@
+"""Offline regression tests for Link Lattice release recovery."""
+
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import release
+
+
+class RetryTests(unittest.TestCase):
+    def test_future_and_stale_rate_limit(self):
+        message = "error (status 429 Too Many Requests): Please try again after Fri, 18 Dec 2026 12:56:35 GMT"
+        reset = 1797598595
+        self.assertEqual(release.retry_delay(message, reset - 10), 15)
+        self.assertEqual(release.retry_delay(message, reset + 1), 60)
+        self.assertIsNone(release.retry_delay("error (status 403 Forbidden)", reset))
+
+    @patch.object(release.time, "sleep")
+    @patch.object(release, "published", side_effect=[None, None, "digest"])
+    @patch.object(release.subprocess, "run")
+    def test_upload_retries_only_the_limited_crate(self, run, published, sleep):
+        run.side_effect = [
+            subprocess.CompletedProcess([], 101, stderr="error (status 429 Too Many Requests)\n"),
+            subprocess.CompletedProcess([], 0, stderr=""),
+        ]
+        self.assertEqual(release.upload("example", "0.1.0"), "digest")
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0], run.call_args_list[1])
+        self.assertEqual(published.call_count, 3)
+        sleep.assert_called_once_with(60)
+
+    @patch.object(release.time, "sleep")
+    @patch.object(release, "published", return_value=None)
+    @patch.object(release.subprocess, "run",
+                  return_value=subprocess.CompletedProcess([], 101, stderr="error (status 403 Forbidden)\n"))
+    def test_upload_does_not_retry_other_errors(self, run, _published, sleep):
+        with self.assertRaisesRegex(ValueError, "cargo publish failed"):
+            release.upload("example", "0.1.0")
+        run.assert_called_once()
+        sleep.assert_not_called()
+
+
+class ArchiveTests(unittest.TestCase):
+    name = "link-lattice-platform"
+    version = "0.1.0"
+    stem = f"{name}-{version}"
+
+    def archive(self, sha, checksum, readme=b"unchanged", dep="0.1.0"):
+        data = BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as archive:
+            members = {
+                ".cargo_vcs_info.json": json.dumps({"git": {"sha1": sha}}).encode(),
+                "README.md": readme,
+                "Cargo.lock": ('version = 4\n[[package]]\nname = "link-lattice-model"\n'
+                               f'version = "{dep}"\nchecksum = "{checksum}"\n'
+                               'source = "registry+https://github.com/rust-lang/crates.io-index"\n').encode(),
+            }
+            for path, contents in members.items():
+                member = tarfile.TarInfo(f"{self.stem}/{path}")
+                member.size = len(contents)
+                archive.addfile(member, BytesIO(contents))
+        return data.getvalue()
+
+    def test_resume_requires_both_provenance_and_unchanged_contents(self):
+        payload = self.archive("old", "registry")
+        checksum = sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            local = root / f"{self.stem}.crate"
+            local.write_bytes(self.archive("new", "staged"))
+            with patch.object(release, "urlopen", side_effect=lambda *a, **k: BytesIO(payload)):
+                with self.assertRaisesRegex(ValueError, "approved predecessor"):
+                    release.verify_archive(self.name, self.version, "new", checksum)
+                with self.assertRaisesRegex(ValueError, "registry checksum"):
+                    release.verify_archive(self.name, self.version, "new", "wrong", resume_from="old", package_dir=root)
+                release.verify_archive(self.name, self.version, "new", checksum, resume_from="old", package_dir=root)
+                for changed, expected in [(self.archive("new", "staged", readme=b"changed"), "README.md"),
+                                          (self.archive("new", "staged", dep="0.1.1"), "Cargo.lock")]:
+                    local.write_bytes(changed)
+                    with self.assertRaisesRegex(ValueError, expected):
+                        release.verify_archive(self.name, self.version, "new", checksum, resume_from="old", package_dir=root)
+
+
+if __name__ == "__main__":
+    unittest.main()

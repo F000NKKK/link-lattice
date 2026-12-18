@@ -2,9 +2,11 @@
 """Check or publish one prepared Link Lattice release from a clean main."""
 
 import argparse
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from io import BytesIO
 import json
+from math import ceil
 import os
 from pathlib import Path
 import re
@@ -13,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -58,7 +61,29 @@ def published(name: str, version: str) -> str | None:
     return None
 
 
-def verify_archive(name: str, version: str, sha: str, checksum: str) -> None:
+def archive_contents(archive: tarfile.TarFile, stem: str, version: str) -> dict:
+    entries = {}
+    for member in archive:
+        if member.name == f"{stem}/.cargo_vcs_info.json":
+            continue
+        if not member.isfile() or not member.name.startswith(f"{stem}/") or member.name in entries:
+            raise ValueError(f"{stem}: unexpected archive member {member.name}")
+        with archive.extractfile(member) as file:
+            contents = file.read()
+        if member.name == f"{stem}/Cargo.lock":
+            contents = tomllib.loads(contents.decode("utf-8"))
+            # Workspace packaging stages these crates in a temporary registry. Their
+            # archive digests differ from crates.io because of the recorded Git SHA.
+            for dep in contents.get("package", []):
+                if (dep["name"] in PACKAGES and dep["version"] == version
+                        and dep.get("source") == "registry+https://github.com/rust-lang/crates.io-index"):
+                    dep.pop("checksum", None)
+        entries[member.name] = contents
+    return entries
+
+
+def verify_archive(name: str, version: str, sha: str, checksum: str, *,
+                   resume_from: str | None = None, package_dir: Path | None = None) -> None:
     stem = f"{name}-{version}"
     url = f"https://static.crates.io/crates/{name}/{stem}.crate"
     with urlopen(Request(url, headers={"User-Agent": REPO}), timeout=20) as response:
@@ -69,8 +94,17 @@ def verify_archive(name: str, version: str, sha: str, checksum: str) -> None:
         info = archive.extractfile(f"{stem}/.cargo_vcs_info.json")
         with info:
             vcs = json.load(info)["git"]
-    if vcs["sha1"] != sha or vcs.get("dirty"):
-        raise ValueError(f"{stem}: published archive does not match {sha}")
+        from_predecessor = resume_from is not None and vcs["sha1"] == resume_from
+        if vcs.get("dirty") or (vcs["sha1"] != sha and not from_predecessor):
+            raise ValueError(f"{stem}: published archive does not match the candidate or approved predecessor")
+        if from_predecessor:
+            with tarfile.open(package_dir / f"{stem}.crate", "r:gz") as local:
+                previous = archive_contents(archive, stem, version)
+                candidate = archive_contents(local, stem, version)
+            differences = sorted(key for key in previous.keys() | candidate.keys()
+                                 if previous.get(key) != candidate.get(key))
+            if differences:
+                raise ValueError(f"{stem}: already published with different package contents: {', '.join(differences)}")
 
 
 def remote_tag(tag: str) -> str | None:
@@ -81,7 +115,8 @@ def remote_tag(tag: str) -> str | None:
 
 
 def check_workspace() -> tuple[str, str]:
-    run("cargo", "generate-lockfile")
+    if not (ROOT / "Cargo.lock").exists():
+        run("cargo", "generate-lockfile")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--no-deps", "--format-version", "1", capture=True))
     packages = {p["name"]: p for p in metadata["packages"] if p["id"] in metadata["workspace_members"]}
     if set(packages) != set(PACKAGES):
@@ -114,31 +149,77 @@ def preflight() -> None:
     run("cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps",
         env={**os.environ, "RUSTDOCFLAGS": "-D warnings"})
     run(sys.executable, "scripts/check_architecture.py")
-    run("cargo", "test", "--manifest-path", "integration/materia/Cargo.toml")
+    integration_lock = ("--locked",) if (ROOT / "integration/materia/Cargo.lock").exists() else ()
+    run("cargo", "test", "--manifest-path", "integration/materia/Cargo.toml", *integration_lock)
     run("cargo", "package", "--locked", "--workspace", "--all-features")
     run(sys.executable, "scripts/check_packages.py")
 
 
-def publish(sha: str, version: str, notes: str) -> None:
+def retry_delay(stderr: str, now: float) -> int | None:
+    if not re.search(r"\b(?:status 429|429 Too Many Requests)\b", stderr, re.I):
+        return None
+    match = re.search(r"try again after ([^\n]+? GMT)\b", stderr, re.I)
+    if match:
+        try:
+            delay = ceil(parsedate_to_datetime(match[1]).timestamp() - now)
+            if delay > 0:
+                return delay + 5
+        except (ValueError, OverflowError):
+            pass
+    # A stale timestamp can come from rounding or a difference in server clocks.
+    return 60
+
+
+def upload(name: str, version: str) -> str:
+    for attempt in range(1, 9):
+        checksum = published(name, version)
+        if checksum:
+            return checksum
+        result = subprocess.run(
+            ["cargo", "publish", "--locked", "--registry", "crates-io", "-p", name],
+            cwd=ROOT, text=True, stderr=subprocess.PIPE,
+        )
+        print(result.stderr, end="", file=sys.stderr, flush=True)
+        if result.returncode == 0:
+            break
+        delay = retry_delay(result.stderr, time.time())
+        if delay is None:
+            raise ValueError(f"cargo publish failed for {name} (exit {result.returncode})")
+        if attempt == 8:
+            raise ValueError(f"crates.io still rate-limits {name}; rerun the same command after the limit resets")
+        print(f"crates.io rate limit: retrying {name} in {delay}s (attempt {attempt + 1}/8)", flush=True)
+        time.sleep(delay)
+    for _ in range(24):
+        checksum = published(name, version)
+        if checksum:
+            return checksum
+        time.sleep(5)
+    raise ValueError(f"registry did not index {name} {version}; retry once it appears")
+
+
+def publish(sha: str, version: str, notes: str, resume_from: str | None = None) -> None:
     tag = f"v.{version}"
     before = remote_tag(tag)
     if before not in (None, sha):
         raise ValueError(f"existing tag {tag} points to a different commit")
+    package_dir = None
+    if resume_from:
+        metadata = json.loads(run("cargo", "metadata", "--locked", "--no-deps", "--format-version", "1", capture=True))
+        package_dir = Path(metadata["target_directory"]) / "package"
     run("gh", "auth", "status", "--hostname", "github.com")
+    # Check every archive already on the index before making an irreversible upload.
+    existing = {}
     for name in PACKAGES:
         checksum = published(name, version)
         if checksum:
-            print(f"Already published: {name} {version}", flush=True)
-        else:
-            run("cargo", "publish", "--locked", "--registry", "crates-io", "-p", name)
-            for _ in range(24):
-                checksum = published(name, version)
-                if checksum:
-                    break
-                time.sleep(5)
-            else:
-                raise ValueError(f"registry did not index {name} {version}; retry once it appears")
-        verify_archive(name, version, sha, checksum)
+            verify_archive(name, version, sha, checksum, resume_from=resume_from, package_dir=package_dir)
+            existing[name] = checksum
+            print(f"Already published and verified: {name} {version}", flush=True)
+
+    for name in PACKAGES:
+        if name not in existing:
+            checksum = upload(name, version)
+            verify_archive(name, version, sha, checksum, resume_from=resume_from, package_dir=package_dir)
 
     with tempfile.TemporaryDirectory(prefix="link-registry-smoke-") as directory:
         root = Path(directory)
@@ -172,7 +253,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", action="store_true", help="publish crates and create the GitHub release")
     parser.add_argument("--expect", metavar="SHA", help="require this exact commit for publication")
+    parser.add_argument("--resume-from", metavar="SHA",
+                        help="accept matching published archives from this exact ancestor")
     args = parser.parse_args()
+    if args.resume_from and not args.publish:
+        parser.error("--resume-from requires --publish")
     sha = None
     if args.publish:
         sha = run("git", "rev-parse", "HEAD", capture=True)
@@ -181,11 +266,19 @@ def main() -> None:
         origin = run("git", "ls-remote", "origin", "refs/heads/main", capture=True).split()
         if not origin or origin[0] != sha:
             raise ValueError("the candidate must be current origin/main")
+        if args.resume_from:
+            predecessor = args.resume_from
+            if (not re.fullmatch(r"[0-9a-f]{40}", predecessor) or predecessor == sha
+                    or subprocess.run(["git", "merge-base", "--is-ancestor", predecessor, sha],
+                                      cwd=ROOT).returncode):
+                raise ValueError("--resume-from must be the full SHA of an ancestor; use a full clone")
     version, notes = check_workspace()
     print(f"Checking Link Lattice {version}: {', '.join(PACKAGES)}", flush=True)
     preflight()
     if args.publish:
-        publish(sha, version, notes)
+        if run("git", "rev-parse", "HEAD", capture=True) != sha or run("git", "status", "--porcelain", capture=True):
+            raise ValueError("preflight changed the checkout; publication aborted")
+        publish(sha, version, notes, args.resume_from)
     else:
         print("Preflight passed; no packages or tags were published.")
 
