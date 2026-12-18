@@ -502,14 +502,19 @@ mod tests {
     }
 
     #[test]
-    fn zero_luid_is_rejected_without_an_os_call() {
-        assert_eq!(
-            mac_address(0).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
-        assert_eq!(
-            carrier_up(0).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
+    fn link_control_rejects_zero_luid_without_an_os_call() {
+        use crate::NativeCapabilities;
+        use link_lattice_platform::LinkControl;
+
+        let mut backend = NativeCapabilities;
+        let errors = [
+            LinkControl::mac_address(&mut backend, &0).unwrap_err(),
+            LinkControl::mtu(&mut backend, &0).unwrap_err(),
+            LinkControl::admin_up(&mut backend, &0).unwrap_err(),
+            LinkControl::carrier_up(&mut backend, &0).unwrap_err(),
+        ];
+        for error in errors {
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        }
     }
 }

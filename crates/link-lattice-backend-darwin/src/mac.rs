@@ -227,8 +227,21 @@ mod tests {
     }
 
     #[test]
-    fn loopback_mtu_is_readable() {
-        assert!(mtu("lo0").unwrap() > 0);
+    fn link_control_reads_loopback_without_claiming_carrier_support() {
+        use crate::NativeCapabilities;
+        use link_lattice_platform::{Capability, CapabilityProvider, LinkControl};
+
+        let mut backend = NativeCapabilities;
+        assert!(backend.supports(Capability::MTU_READ));
+        assert!(LinkControl::mtu(&mut backend, "lo0").unwrap() > 0);
+        assert!(LinkControl::admin_up(&mut backend, "lo0").unwrap());
+        assert!(!backend.supports(Capability::CARRIER_READ));
+        assert_eq!(
+            LinkControl::carrier_up(&mut backend, "lo0")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported,
+        );
     }
 
     #[test]
