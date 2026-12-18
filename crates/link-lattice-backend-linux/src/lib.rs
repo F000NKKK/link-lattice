@@ -1,4 +1,8 @@
-#![doc = include_str!("../README.md")]
+#![cfg_attr(target_os = "linux", doc = include_str!("../README.md"))]
+#![cfg_attr(
+    not(target_os = "linux"),
+    doc = "Native link control is available on Linux."
+)]
 #![cfg(target_os = "linux")]
 #![warn(missing_docs)]
 
