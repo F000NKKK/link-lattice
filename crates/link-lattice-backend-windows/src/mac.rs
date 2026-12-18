@@ -502,6 +502,71 @@ mod tests {
     }
 
     #[test]
+    fn link_control_reads_native_loopback_by_luid() {
+        use crate::NativeCapabilities;
+        use link_lattice_platform::LinkControl;
+        use windows_sys::Win32::NetworkManagement::IpHelper::{
+            FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
+        };
+
+        struct InterfaceTable(*mut MIB_IF_TABLE2);
+        impl Drop for InterfaceTable {
+            fn drop(&mut self) {
+                // SAFETY: the successful GetIfTable2 call owns this table.
+                unsafe { FreeMibTable(self.0.cast()) };
+            }
+        }
+
+        let mut table = ptr::null_mut();
+        // SAFETY: the output pointer is writable for the native call.
+        status(unsafe { GetIfTable2(&mut table) }).unwrap();
+        assert!(!table.is_null(), "GetIfTable2 returned no interface table");
+        let table = InterfaceTable(table);
+        // SAFETY: GetIfTable2 allocates NumEntries initialized rows after the
+        // aligned Table field. The pointer and resulting borrow stay live
+        // until InterfaceTable is dropped.
+        let rows = unsafe {
+            std::slice::from_raw_parts(
+                ptr::addr_of!((*table.0).Table).cast::<MIB_IF_ROW2>(),
+                (*table.0).NumEntries as usize,
+            )
+        };
+        let row = rows
+            .iter()
+            .find(|row| row.Type == IF_TYPE_SOFTWARE_LOOPBACK)
+            .expect("software loopback from IP Helper");
+        // SAFETY: this is an initialized NET_LUID supplied by the OS.
+        let luid = unsafe { row.InterfaceLuid.Value };
+        assert_ne!(luid, 0);
+        assert!(row.Mtu > 0);
+
+        let mut backend = NativeCapabilities;
+        assert_eq!(LinkControl::mtu(&mut backend, &luid).unwrap(), row.Mtu);
+        assert_eq!(
+            LinkControl::admin_up(&mut backend, &luid).unwrap(),
+            row.AdminStatus as u32 == MIB_IF_ADMIN_STATUS_UP,
+        );
+        assert_eq!(
+            LinkControl::carrier_up(&mut backend, &luid).unwrap(),
+            decode_carrier_state(row.MediaConnectState),
+        );
+        match mac_from_physical_address(&row.PhysicalAddress, row.PhysicalAddressLength) {
+            Some(expected) => {
+                assert_eq!(
+                    LinkControl::mac_address(&mut backend, &luid).unwrap(),
+                    expected
+                )
+            }
+            None => assert_eq!(
+                LinkControl::mac_address(&mut backend, &luid)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Unsupported,
+            ),
+        }
+    }
+
+    #[test]
     fn link_control_rejects_zero_luid_without_an_os_call() {
         use crate::NativeCapabilities;
         use link_lattice_platform::LinkControl;
