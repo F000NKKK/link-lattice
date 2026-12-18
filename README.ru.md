@@ -12,7 +12,7 @@
 
 🇺🇸 [English](README.md) | 🇷🇺 **Русский**
 
-[Архитектура](ARCHITECTURE.ru.md) • [Бенчмарки](BENCHMARKS.md) • [Крейты](crates/)
+[Архитектура](ARCHITECTURE.ru.md) • [Бенчмарки](BENCHMARKS.md) • [История изменений](CHANGELOG.md) • [Крейты](crates/)
 
 </div>
 
@@ -79,6 +79,7 @@ FCS. Кодек не валидирует IP-пакет внутри Ethernet.
 ## 🧪 Проверки
 
 ```sh
+cargo generate-lockfile
 cargo fmt --all --check
 cargo test --locked --workspace --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings

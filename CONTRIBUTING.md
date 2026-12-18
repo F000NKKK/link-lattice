@@ -19,4 +19,36 @@ Open a focused pull request with the rationale, affected contracts,
 verification commands and remaining limitations. Do not publish releases or
 change public API compatibility without authorization.
 
+## Release verification
+
+Run the following from a fresh checkout. The root lockfile is not tracked;
+generate it before starting the locked preflight.
+
+```sh
+cargo generate-lockfile
+cargo fmt --all --check
+cargo test --locked --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
+cargo test --manifest-path integration/materia/Cargo.toml
+cargo package --locked --workspace --all-features
+```
+
+Before publication, confirm CI on the exact candidate revision for Linux,
+macOS and Windows, plus Miri and packaging. Check that each of the eight
+archives contains its crate README. Prepare the version entry in the
+[changelog](CHANGELOG.md). The preflight does not publish packages or create tags.
+
+When publication is authorized, publish and wait until the registry resolves
+each group before moving to the next:
+
+1. `link-lattice-model`.
+2. `link-lattice-platform`, `link-lattice-ethernet`, `link-lattice-arp`.
+3. `link-lattice-backend-linux`, `link-lattice-backend-darwin`,
+   `link-lattice-backend-windows`.
+4. `link-lattice`.
+
+Create a release tag only after verifying that all eight versions are available
+and an external project can build against the registry packages.
+
 Contributions are licensed under [MPL-2.0](LICENSE).

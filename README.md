@@ -12,7 +12,7 @@
 
 🇺🇸 **English** | 🇷🇺 [Русский](README.ru.md)
 
-[Architecture](ARCHITECTURE.md) • [Benchmarks](BENCHMARKS.md) • [Crates](crates/)
+[Architecture](ARCHITECTURE.md) • [Benchmarks](BENCHMARKS.md) • [Changelog](CHANGELOG.md) • [Crates](crates/)
 
 </div>
 
@@ -79,6 +79,7 @@ validate the IP packet carried inside Ethernet.
 ## 🧪 Testing
 
 ```sh
+cargo generate-lockfile
 cargo fmt --all --check
 cargo test --locked --workspace --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
