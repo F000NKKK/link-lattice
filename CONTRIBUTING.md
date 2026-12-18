@@ -21,6 +21,16 @@ change public API compatibility without authorization.
 
 ## Release verification
 
+Run `python3 scripts/release.py` for a local preflight with no publication.
+To publish an approved candidate, use
+`python3 scripts/release.py --publish --expect <full-current-main-sha>`
+from a clean checkout with crates.io and GitHub CLI credentials configured.
+It runs the preflight, publishes missing crates in dependency order, runs
+the external Quick Start against crates.io and only then creates the tag
+and GitHub release. If publication stops after some crates are uploaded,
+use the same command after the published packages have been indexed.
+
+
 Run the following from a fresh checkout. The root lockfile is not tracked;
 generate it before starting the locked preflight. Use Python 3.12 or newer
 for archive verification. The checker runs the facade example from the packaged

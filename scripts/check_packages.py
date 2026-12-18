@@ -23,6 +23,14 @@ def check_package(archive: Path, readme: Path) -> None:
                 raise ValueError(f"{archive.name}: README.md differs from the crate source")
 
 
+def quick_start(readme: str) -> str:
+    example = re.search(r"^## Quick start\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
+    snippets = re.findall(r"^```rust\n(.*?)^```$", example[1] if example else "", re.M | re.S)
+    if len(snippets) != 1:
+        raise ValueError("the packaged facade Quick start must have one Rust example")
+    return snippets[0]
+
+
 def run_example(archives: dict[str, Path]) -> None:
     with TemporaryDirectory(prefix="link-archive-smoke-") as directory:
         root = Path(directory)
@@ -32,10 +40,7 @@ def run_example(archives: dict[str, Path]) -> None:
 
         facade = archives["link-lattice"].stem
         readme = (root / "archives" / facade / "README.md").read_text(encoding="utf-8")
-        example = re.search(r"^## Quick start\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
-        snippets = re.findall(r"^```rust\n(.*?)^```$", example[1] if example else "", re.M | re.S)
-        if len(snippets) != 1:
-            raise ValueError("the packaged facade Quick start must have one Rust example")
+        snippet = quick_start(readme)
 
         version = facade.removeprefix("link-lattice-")
         feature = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
@@ -52,7 +57,7 @@ def run_example(archives: dict[str, Path]) -> None:
         )
         (root / "Cargo.toml").write_text(manifest, encoding="utf-8")
         (root / "src").mkdir()
-        (root / "src" / "main.rs").write_text(snippets[0], encoding="utf-8")
+        (root / "src" / "main.rs").write_text(snippet, encoding="utf-8")
 
         subprocess.run(["cargo", "run", "--quiet"], cwd=root, check=True)
         print("packaged facade Quick start: passed", flush=True)
