@@ -218,3 +218,25 @@ jobs:
             cargo test -p link-lattice-backend-linux --lib -- \
               --ignored --exact control::tests::real_carrier_state_tracks_peer_admin_state | tee "$RUNNER_TEMP/carrier.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/carrier.log"
+      - name: Linux disposable SIT and GRE devices
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p link-lattice-backend-linux --lib --no-run
+          sudo env "PATH=$PATH" "HOME=$HOME" CARGO_NET_OFFLINE=true \
+            unshare --net bash -euo pipefail -c '
+              ip link set dev lo up
+              ip addr add 192.0.2.1/32 dev lo
+              ip -6 addr add 2001:db8::1/128 dev lo nodad
+              ip link add dev ll-sit type sit local 192.0.2.1 remote 192.0.2.2
+              ip link add dev ll-gre type gre local 192.0.2.1 remote 192.0.2.2
+              ip link add dev ll-gre6 type ip6gre local 2001:db8::1 remote 2001:db8::2
+              for name in ll-sit ll-gre ll-gre6; do
+                ip link set dev "$name" mtu 1400 up
+                ip -json -details link show dev "$name" | python3 -c "import json, sys; link, = json.load(sys.stdin); print(link); sys.exit(0 if link.get(\"address\") else 1)"
+              done
+              cargo test --locked -p link-lattice-backend-linux --lib -- \
+                --ignored --exact control::tests::real_tunnel_properties_do_not_require_a_mac
+            ' | tee "$RUNNER_TEMP/tunnel-properties.log"
+          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/tunnel-properties.log"

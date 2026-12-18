@@ -1315,6 +1315,32 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires disposable SIT and GRE interfaces in an isolated Linux network namespace"]
+    fn real_tunnel_properties_do_not_require_a_mac() {
+        let mut socket = RouteSocket::open().unwrap();
+        for name in ["ll-sit", "ll-gre", "ll-gre6"] {
+            let by_name = socket.get_link(LinkQuery::Name(name)).unwrap();
+            let by_index = socket.get_link(LinkQuery::Index(by_name.index)).unwrap();
+            assert_eq!(by_name.name, name);
+            assert_eq!(by_index.name, name);
+            assert_eq!(by_name.mtu, 1400);
+            assert_eq!(by_index.mtu, 1400);
+            assert_eq!(by_name.mac, None);
+            assert_eq!(by_index.mac, None);
+            assert_eq!(socket.mtu(by_name.index).unwrap(), 1400);
+            assert!(socket.admin_up(by_name.index).unwrap());
+            assert_eq!(
+                socket.carrier_up(by_name.index).unwrap(),
+                by_index.carrier_up
+            );
+            assert_eq!(
+                socket.mac_address(by_name.index).unwrap_err().kind(),
+                io::ErrorKind::Unsupported,
+            );
+        }
+    }
+
+    #[test]
     fn mtu_helper_matches_the_observed_loopback_link() {
         let mut socket = RouteSocket::open().unwrap();
         let link = socket.get_link(LinkQuery::Name("lo")).unwrap();
