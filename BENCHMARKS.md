@@ -27,8 +27,8 @@ catches regressions that a two-tag-only comparison can miss. The reference
 revision above predates this scenario and has no comparable single-tag result.
 
 The `working_set` example instead walks consecutive frames in a larger working
-set. The standalone `benchmarks/comparison` workspace compares untagged
-headers, without the additional encapsulation traversal above. Neither result
+set. The standalone `benchmarks/comparison` workspace measures untagged
+headers by default and has separate VLAN traversal modes. Neither result
 should be substituted for an end-to-end wire throughput measurement.
 
 ## Cross-crate header comparison
@@ -141,11 +141,11 @@ AMD EPYC 9V74, Linux x86_64 and Rust 1.100.0 configuration as above:
 These runs compare untagged headers only. They are not measurements of
 Ethernet wire throughput, and small differences do not establish a winner.
 
-## Double VLAN (QinQ)
+## Single VLAN and double VLAN (QinQ)
 
-Run the isolated comparison with the third argument `qinq`. The two
-tags are 802.1ad (outer) and 802.1Q (inner). Each decoder obtains both
-MACs, traverses both tags, and returns their count, the final EtherType,
+Use the third argument `vlan` for one 802.1Q tag or `qinq` for
+802.1ad (outer) plus 802.1Q (inner). Each decoder obtains both MACs,
+traverses the tags, and returns their count, the final EtherType,
 and a borrowed payload. All three are checked against the fixture before
 timing, including that the payload borrows the same bytes. This does not
 compare malformed-frame policy, interpret tag priorities or validate FCS.
@@ -154,10 +154,39 @@ compare malformed-frame policy, interpret tag priorities or validate FCS.
 cargo build --release --locked --manifest-path benchmarks/comparison/Cargo.toml
 for order in 0 1 2 3 4 5; do
   for buffers in 1 16384; do
-    taskset -c 2 benchmarks/comparison/target/release/link-lattice-comparison "$order" "$buffers" qinq
+    for mode in vlan qinq; do
+      taskset -c 2 benchmarks/comparison/target/release/link-lattice-comparison "$order" "$buffers" "$mode"
+    done
   done
 done
 ```
+
+### Tagged baseline
+
+Linux x86_64, AMD EPYC 9V74, logical CPU 0, Rust 1.100.0. Six process
+runs per row with every library order once, alternating VLAN and QinQ
+mode order. Median ns/frame; the codec itself is unchanged from `cba9b78`.
+
+| Buffers | Tags | Frame bytes | Link | etherparse | pnet_packet |
+| ---: | :--- | ---: | ---: | ---: | ---: |
+| 1 | VLAN | 64 | 2.92 | 2.83 | 4.91 |
+| 1 | VLAN | 1,514 | 2.92 | 2.75 | 4.93 |
+| 1 | VLAN | 9,014 | 2.98 | 2.77 | 5.53 |
+| 1 | QinQ | 64 | 3.63 | 2.49 | 5.65 |
+| 1 | QinQ | 1,514 | 3.40 | 2.43 | 5.83 |
+| 1 | QinQ | 9,014 | 3.55 | 2.44 | 5.57 |
+| 4,096 | VLAN | 64 | 3.24 | 2.92 | 5.82 |
+| 4,096 | VLAN | 1,514 | 3.62 | 3.04 | 6.36 |
+| 4,096 | VLAN | 9,014 | 6.28 | 6.88 | 12.02 |
+| 4,096 | QinQ | 64 | 3.86 | 3.48 | 6.47 |
+| 4,096 | QinQ | 1,514 | 4.46 | 3.35 | 7.04 |
+| 4,096 | QinQ | 9,014 | 7.79 | 7.23 | 13.20 |
+
+Small differences are inconclusive: at 4,096 buffers and 9,014 bytes,
+the VLAN runs ranged from 5.75 to 8.48 ns/frame for Link and from 5.57
+to 13.78 for etherparse.
+
+### Historical QinQ inlining comparison
 
 A/B on Linux x86_64, AMD EPYC 9V74, Rust 1.100.0, single pinned logical
 CPU. The harness and fixture were identical in both builds; only the

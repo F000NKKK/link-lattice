@@ -81,7 +81,7 @@ jobs:
           rustc -Vv > throughput.txt
           lscpu >> throughput.txt
           cargo run --release -p link-lattice-ethernet --example throughput | tee -a throughput.txt
-      - name: Verify Ethernet comparison order
+      - name: Verify Ethernet comparison fixtures and order
         run: cargo test --release --locked --manifest-path benchmarks/comparison/Cargo.toml
       - name: Record isolated Ethernet header comparison
         shell: bash
@@ -91,7 +91,11 @@ jobs:
           for order in {0..5}; do
             printf '\nComparison order %s\n' "$order" | tee -a throughput.txt
             benchmarks/comparison/target/release/link-lattice-comparison "$order" | tee -a throughput.txt
-            benchmarks/comparison/target/release/link-lattice-comparison "$order" 1 qinq | tee -a throughput.txt
+            modes=(vlan qinq)
+            if ((order % 2)); then modes=(qinq vlan); fi
+            for mode in "${modes[@]}"; do
+              benchmarks/comparison/target/release/link-lattice-comparison "$order" 1 "$mode" | tee -a throughput.txt
+            done
           done
       - uses: actions/upload-artifact@v4
         if: always()

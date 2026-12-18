@@ -1,4 +1,4 @@
-mod qinq;
+mod tagged;
 
 use etherparse::Ethernet2Slice;
 use link_lattice_ethernet::EthernetFrameRef;
@@ -110,7 +110,32 @@ fn cyclic_frames<'a>(corpus: &'a [u8], frame_size: usize) -> impl FnMut() -> &'a
     }
 }
 
-fn options(mut args: impl Iterator<Item = String>) -> Option<(usize, usize, bool)> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Scenario {
+    Untagged,
+    Vlan,
+    QinQ,
+}
+
+impl Scenario {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Untagged => "untagged",
+            Self::Vlan => "vlan",
+            Self::QinQ => "qinq",
+        }
+    }
+
+    fn tag_count(self) -> usize {
+        match self {
+            Self::Untagged => 0,
+            Self::Vlan => 1,
+            Self::QinQ => 2,
+        }
+    }
+}
+
+fn options(mut args: impl Iterator<Item = String>) -> Option<(usize, usize, Scenario)> {
     let order = match args.next() {
         None => 0,
         Some(arg) => arg.parse::<usize>().ok().filter(|&i| i < ORDERS.len())?,
@@ -122,45 +147,46 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<(usize, usize, bool
             .ok()
             .filter(|n| BUFFER_COUNTS.contains(n))?,
     };
-    let qinq = match args.next().as_deref() {
-        None => false,
-        Some("qinq") => true,
+    let scenario = match args.next().as_deref() {
+        None => Scenario::Untagged,
+        Some("vlan") => Scenario::Vlan,
+        Some("qinq") => Scenario::QinQ,
         Some(_) => return None,
     };
-    args.next().is_none().then_some((order, buffers, qinq))
+    args.next().is_none().then_some((order, buffers, scenario))
 }
 
 fn main() {
-    let Some((order, buffers, qinq)) = options(std::env::args().skip(1)) else {
+    let Some((order, buffers, scenario)) = options(std::env::args().skip(1)) else {
         eprintln!(
-            "usage: link-lattice-comparison [order (0–5) [buffers (1, 64, 4096, 16384) [qinq]]]"
+            "usage: link-lattice-comparison [order (0–5) [buffers (1, 64, 4096, 16384) [vlan|qinq]]]"
         );
         std::process::exit(2);
     };
     for size in [64, 1514, 9014] {
         let mut corpus = frame_corpus(size, buffers);
-        if qinq {
+        if scenario != Scenario::Untagged {
             for frame in corpus.chunks_exact_mut(size) {
-                qinq::add_tags(frame);
-                qinq::verify_fields(frame);
+                tagged::add_tags(frame, scenario);
+                tagged::verify_fields(frame, scenario);
             }
         } else {
             for frame in corpus.chunks_exact(size) {
                 verify_fields(frame);
             }
         }
-        let scenario = if qinq { "qinq" } else { "untagged" };
+        let name = scenario.name();
         if buffers == 1 {
-            println!("{scenario}/{size}");
+            println!("{name}/{size}");
         } else {
-            println!("{scenario}/{size} buffers={buffers} bytes={}", corpus.len());
+            println!("{name}/{size} buffers={buffers} bytes={}", corpus.len());
         }
         for decoder in ORDERS[order] {
-            match (qinq, buffers) {
-                (false, 1) => benchmark(decoder, || &corpus),
-                (false, _) => benchmark(decoder, cyclic_frames(&corpus, size)),
-                (true, 1) => qinq::benchmark(decoder, || &corpus),
-                (true, _) => qinq::benchmark(decoder, cyclic_frames(&corpus, size)),
+            match (scenario, buffers) {
+                (Scenario::Untagged, 1) => benchmark(decoder, || &corpus),
+                (Scenario::Untagged, _) => benchmark(decoder, cyclic_frames(&corpus, size)),
+                (_, 1) => tagged::benchmark(decoder, || &corpus),
+                (_, _) => tagged::benchmark(decoder, cyclic_frames(&corpus, size)),
             }
         }
     }
@@ -187,13 +213,14 @@ mod tests {
     #[test]
     fn rejects_unbounded_corpus_sizes() {
         let parse = |args: &[&str]| options(args.iter().map(|arg| (*arg).to_owned()));
-        assert_eq!(parse(&[]), Some((0, 1, false)));
-        assert_eq!(parse(&["5", "16384"]), Some((5, 16384, false)));
+        assert_eq!(parse(&[]), Some((0, 1, Scenario::Untagged)));
+        assert_eq!(parse(&["5", "16384"]), Some((5, 16384, Scenario::Untagged)));
         assert_eq!(parse(&["0", "0"]), None);
         assert_eq!(parse(&["0", "9999999999999999999"]), None);
         assert_eq!(parse(&["6"]), None);
         assert_eq!(parse(&["0", "64", "extra"]), None);
-        assert_eq!(parse(&["1", "64", "qinq"]), Some((1, 64, true)));
+        assert_eq!(parse(&["1", "64", "vlan"]), Some((1, 64, Scenario::Vlan)));
+        assert_eq!(parse(&["1", "64", "qinq"]), Some((1, 64, Scenario::QinQ)));
         assert_eq!(parse(&["1", "64", "qinq", "extra"]), None);
     }
 

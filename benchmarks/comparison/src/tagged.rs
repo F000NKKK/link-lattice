@@ -1,4 +1,4 @@
-use super::{Decoder, measure};
+use super::{Decoder, Scenario, measure};
 use etherparse::{Ethernet2Slice, SingleVlanSlice};
 use link_lattice_ethernet::EthernetFrameRef;
 use pnet_packet::{ethernet::EthernetPacket, vlan::VlanPacket};
@@ -6,8 +6,14 @@ use std::hint::black_box;
 
 type Fields<'a> = ([u8; 6], [u8; 6], u16, usize, &'a [u8]);
 
-pub(super) fn add_tags(frame: &mut [u8]) {
-    frame[12..22].copy_from_slice(&[0x88, 0xa8, 0x20, 42, 0x81, 0x00, 0x10, 7, 0x08, 0x00]);
+pub(super) fn add_tags(frame: &mut [u8], scenario: Scenario) {
+    match scenario {
+        Scenario::Vlan => frame[12..18].copy_from_slice(&[0x81, 0x00, 0x10, 7, 0x08, 0x00]),
+        Scenario::QinQ => {
+            frame[12..22].copy_from_slice(&[0x88, 0xa8, 0x20, 42, 0x81, 0x00, 0x10, 7, 0x08, 0x00])
+        }
+        Scenario::Untagged => unreachable!("tagged benchmark requires VLAN"),
+    }
 }
 
 #[inline]
@@ -66,13 +72,14 @@ fn pnet(bytes: &[u8]) -> Fields<'_> {
     )
 }
 
-pub(super) fn verify_fields(bytes: &[u8]) {
+pub(super) fn verify_fields(bytes: &[u8], scenario: Scenario) {
+    let tag_count = scenario.tag_count();
     let expected = (
         bytes[6..12].try_into().unwrap(),
         bytes[..6].try_into().unwrap(),
         0x0800,
-        2,
-        &bytes[22..],
+        tag_count,
+        &bytes[14 + 4 * tag_count..],
     );
     for actual in [link(bytes), etherparse(bytes), pnet(bytes)] {
         assert_eq!(actual, expected);
@@ -100,9 +107,11 @@ mod tests {
     use crate::frame_corpus;
 
     #[test]
-    fn all_three_decode_both_tags_and_borrow_the_same_payload() {
-        let mut frame = frame_corpus(64, 1);
-        add_tags(&mut frame);
-        verify_fields(&frame);
+    fn all_three_decode_vlan_and_qinq_and_borrow_the_same_payload() {
+        for scenario in [Scenario::Vlan, Scenario::QinQ] {
+            let mut frame = frame_corpus(64, 1);
+            add_tags(&mut frame, scenario);
+            verify_fields(&frame, scenario);
+        }
     }
 }
