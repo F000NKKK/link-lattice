@@ -15,7 +15,7 @@ Allocation-free Ethernet II headers and VLAN/QinQ views over caller-owned bytes.
 
 ```toml
 [dependencies]
-link-lattice-ethernet = "0.1.0"
+link-lattice-ethernet = "0.2.0"
 ```
 
 ## Quick start

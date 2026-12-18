@@ -15,7 +15,7 @@ Canonical MAC-address value type. No OS, runtime or capability dependency.
 
 ```toml
 [dependencies]
-link-lattice-model = "0.1.0"
+link-lattice-model = "0.2.0"
 ```
 
 ## Quick start

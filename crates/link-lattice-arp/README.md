@@ -15,7 +15,7 @@ Allocation-free ARP wire codec for Ethernet/IPv4, including mutable and owning v
 
 ```toml
 [dependencies]
-link-lattice-arp = "0.1.0"
+link-lattice-arp = "0.2.0"
 ```
 
 ## Quick start

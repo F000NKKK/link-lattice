@@ -17,7 +17,7 @@ sockets, executor, or backend selection live here.
 
 ```toml
 [dependencies]
-link-lattice-platform = "0.1.0"
+link-lattice-platform = "0.2.0"
 ```
 
 ## Quick start

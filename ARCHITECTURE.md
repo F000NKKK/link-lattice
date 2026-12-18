@@ -1,6 +1,6 @@
 # Lattice protocol ownership and migration contract
 
-Status: Link 0.1.0 implements the link-layer codecs and provider contracts below.
+Status: Link 0.2.0 implements the link-layer codecs and provider contracts below.
 Downstream migration is tracked separately: adoption of a Link type or helper
 does not by itself mean that all equivalent platform code has been replaced.
 

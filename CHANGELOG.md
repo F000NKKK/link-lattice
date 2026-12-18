@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0
 
 ### Added
 
@@ -20,6 +20,15 @@
 
 - Linux rejects invalid MAC changes before querying the interface; all verified
   changes validate inputs first and read back the requested attribute.
+
+### Verification
+
+- Added native Linux tests for SIT, IPv4 GRE and IPv6 GRE properties in an
+  isolated network namespace, and a read-only Windows loopback check.
+- Release verification compares the candidate against `origin/main` after
+  preflight and runs the registry Quick Start both without a backend and
+  with the host backend before creating the release tag.
+- Netlink dependencies remain on Core 0.9 and Route 0.34.
 
 ## 0.1.0
 

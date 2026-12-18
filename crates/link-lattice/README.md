@@ -14,11 +14,11 @@ feature set does not select a native backend or start an executor.
 
 ## Installation
 
-For the 0.1.0 release, add this dependency:
+For the 0.2.0 release, add this dependency:
 
 ```toml
 [dependencies]
-link-lattice = "0.1.0"
+link-lattice = "0.2.0"
 ```
 
 ## Quick start
