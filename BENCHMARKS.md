@@ -174,3 +174,22 @@ from the same process as the inlined Link code.
 In the separate untagged single-frame control, Link went from
 5.21 / 4.95 / 5.22 to 5.38 / 5.25 / 5.02 ns/frame
 for 64 / 1,514 / 9,014 bytes, respectively. Neither run measures network I/O.
+
+## 0.1.0 release candidate smoke measurements
+
+[CI logs (c31eaf5)](https://github.com/F000NKKK/link-lattice/actions/runs/50292492186/job/155125878853)
+record a Linux hosted runner with stable Rust, one frame per scenario and six
+library orders. These medians are in ns/frame and must not be used to infer
+a speedup versus runs on other hosts.
+
+| Frame | Link Lattice | etherparse | pnet_packet |
+| --- | ---: | ---: | ---: |
+| 64 B, untagged | 1.19 | 1.31 | 2.50 |
+| 1,514 B, untagged | 1.23 | 1.31 | 2.48 |
+| 9,014 B, untagged | 1.18 | 1.31 | 2.48 |
+| 64 B, QinQ | 2.60 | 2.12 | 3.94 |
+| 1,514 B, QinQ | 2.61 | 2.10 | 3.92 |
+| 9,014 B, QinQ | 2.62 | 2.12 | 3.92 |
+
+Etherparse was faster in this QinQ comparison. These decode headers in
+memory and do not measure throughput over a real network.

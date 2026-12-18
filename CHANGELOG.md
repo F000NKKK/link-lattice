@@ -1,19 +1,29 @@
 # Changelog
 
-## Unreleased: 0.1.0
+## 0.1.0 (unreleased)
 
-- Adds the Link Lattice facade, canonical MAC addresses, independent
-  Ethernet II/VLAN/QinQ and Ethernet/IPv4 ARP codecs, and shared platform
-  contracts for Linux, macOS and Windows backends.
-- Provides borrowed and mutable views, caller-owned header encoding, optional
-  VLAN depth limits and owning views that keep the caller's original storage.
-  The codecs do not require a runtime or perform packet I/O.
-- Uses Cap Potentia Core for link capabilities. Unknown carrier and lack of
-  carrier support are distinct. On Windows, MAC activation is separate from
-  staging persistent driver configuration.
-- Checks ownership with published Mem Materia and Async Lattice 0.5 in the
-  isolated integration workspace. Neither is required by production Link.
-- Includes a crate-local README and a tested Quick Start with each package.
-  See [Benchmarks](BENCHMARKS.md) for parsing measurements.
+### Added
 
-See [release verification and package order](CONTRIBUTING.md#release-verification).
+- Public `link-lattice` facade and seven component crates. The default profile
+  selects no native backend; `linux`, `macos` and `windows` select only the
+  matching provider.
+- Canonical `MacAddress` and `EtherType`; borrowed, mutable and owning views for
+  Ethernet II, VLAN and stacked VLAN (QinQ), with an optional tag-depth bound.
+- Ethernet/IPv4 ARP decoding, encoding and in-place updates. The facade
+  locates ARP behind zero or more VLAN tags without copying the payload.
+- Native control of existing interfaces through portable `LinkControl` and
+  Cap Potentia Core. MAC, MTU and administrative state are distinct from
+  carrier observation. Windows separates persistent MAC staging and activation.
+
+### Verification and limits
+
+- Each archive includes its own README and tested Quick Start. Release CI also
+  builds an external project from the archives, not from workspace source.
+- Published Mem Materia and Async Lattice 0.5.0 are used in a separate
+  ownership suite, including Miri and Tree Borrows. They are not Link
+  production dependencies.
+- No packet sockets, interface creation, neighbor-cache policy or IP routing.
+  Darwin does not report carrier. Persistent MAC activation on Windows
+  requires a compatible driver and separate validation on a disposable adapter.
+- MSRV: Rust 1.100. See [reproducible benchmarks](BENCHMARKS.md) and the
+  [preflight and publication order](CONTRIBUTING.md#release-verification).

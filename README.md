@@ -6,13 +6,16 @@
 
 ### Typed Ethernet frames and native link-layer contracts
 
-[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
-[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)](Cargo.toml)
+[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/link-lattice.svg)](https://crates.io/crates/link-lattice)
+[![Downloads](https://img.shields.io/crates/d/link-lattice.svg)](https://crates.io/crates/link-lattice)
+[![docs.rs](https://docs.rs/link-lattice/badge.svg)](https://docs.rs/link-lattice/latest/link_lattice/)
+[![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue.svg)](Cargo.toml)
+[![MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 
 🇺🇸 **English** | 🇷🇺 [Русский](README.ru.md)
 
-[Architecture](ARCHITECTURE.md) • [Benchmarks](BENCHMARKS.md) • [Changelog](CHANGELOG.md) • [Crates](crates/)
+[Architecture](ARCHITECTURE.md) • [Benchmarks](BENCHMARKS.md) • [Changelog](CHANGELOG.md) • [Crates](crates/) • [Release checklist](CONTRIBUTING.md#release-verification)
 
 </div>
 
@@ -37,31 +40,82 @@ inventory, IP addresses and routes.
 - `LinkControl` distinguishes administrative state from carrier. Native
   capabilities use Cap Potentia Core 0.1.0 and do not imply authorization.
 
-## 💻 Supported platforms
+## 💻 Features and platforms
 
-| Facade feature | Backend | Carrier observation |
-| --- | --- | --- |
-| `linux` | Linux, rtnetlink | When reported by the kernel |
-| `macos` | Darwin, ioctl | Unsupported |
-| `windows` | Windows, IP Helper | When reported by the driver |
+| Selection | Use | Interface identity | Carrier observation |
+| --- | --- | --- | --- |
+| No features | Portable codecs, models and contracts; no native backend | Not required | No backend |
+| `linux` | Existing-interface control through rtnetlink | Index | When reported by the kernel |
+| `macos` | Existing-interface control through Darwin ioctls | Name | Unsupported |
+| `windows` | IP Helper and driver configuration | LUID | When reported by the driver |
 
-No native backend is selected by default. Windows stages persistent MAC
-configuration separately from restart and activation.
+MTU, MAC and administrative state apply to an existing interface. `LinkControl`
+distinguishes unknown carrier (`Ok(None)`) from an unsupported observation
+(`Unsupported`). Advertising an operation does not guarantee device support or
+permissions. Windows stages persistent MAC configuration separately from
+restart and activation.
 
 ## 📦 Installation
 
-For the 0.1.0 release. Minimum supported Rust: **1.100**.
+Minimum supported Rust: **1.100** (edition 2024). For portable codecs:
 
 ```toml
 [dependencies]
 link-lattice = "0.1.0"
 ```
 
+For native control, opt into the matching platform. On Linux:
+
+```toml
+[dependencies]
+link-lattice = { version = "0.1.0", features = ["linux"] }
+```
+
+For a multi-platform application, select features in the appropriate Cargo
+`target` dependency sections. Registry and docs badges display live data after
+publication and indexing.
+
 ## 🎓 Quick start
 
-The [zero-copy VLAN example](crates/link-lattice/README.md#quick-start) is a
-runnable doctest. Supply frames without the preamble or FCS. Link does not
-validate the IP packet carried inside Ethernet.
+Write a VLAN header in caller-owned storage, read the tag and verify that the
+decoded payload still references the original bytes.
+
+```rust
+use link_lattice::{
+    ethernet::{EtherType, EthernetFrameRef, VlanTag, encode_header},
+    model::MacAddress,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let source = MacAddress::new([2, 0, 0, 0, 0, 1]);
+    let destination = MacAddress::new([2, 0, 0, 0, 0, 2]);
+    let tag = VlanTag::new(EtherType::VLAN, 42).expect("known VLAN TPID");
+    let mut buffer = [0; 22];
+    let payload = encode_header(&mut buffer, destination, source, &[tag], EtherType::IPV4)?;
+    payload.copy_from_slice(&[0x45, 0, 0, 4]);
+
+    let frame = EthernetFrameRef::parse(&buffer)?;
+    let inner = frame.encapsulated_bounded(1)?;
+    assert_eq!(frame.source(), source);
+    assert_eq!(inner.ether_type(), EtherType::IPV4);
+    assert_eq!(inner.tags().next().unwrap().id(), 42);
+    assert!(std::ptr::eq(inner.payload(), &buffer[18..]));
+    Ok(())
+}
+```
+
+Input is Ethernet II without the preamble or FCS. The IPv4 bytes are
+illustrative: Link does not validate the inner IP packet. For in-place ARP
+updates see the [ARP example](crates/link-lattice-arp/README.md#quick-start).
+For interface control see the
+[portable capability check](crates/link-lattice-platform/README.md#quick-start).
+
+## Project boundaries
+
+Link decodes frames and exposes link attributes. It does not capture or transmit
+Ethernet frames, create virtual interfaces, manage neighbor caches or change
+routes. Tunnel and Net own those responsibilities. A Materia or Async Lattice
+buffer can supply the owner, but neither dependency is required to build Link.
 
 ## 🧩 Workspace crates
 
@@ -84,6 +138,7 @@ cargo fmt --all --check
 cargo test --locked --workspace --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo package --locked --workspace --all-features
+python3 scripts/check_packages.py
 ```
 
 CI covers Linux, macOS, Windows, Miri, fuzzing and packaging. See

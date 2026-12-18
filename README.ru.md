@@ -6,13 +6,16 @@
 
 ### Типизированные Ethernet-кадры и нативные контракты канального уровня
 
-[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
-[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)](Cargo.toml)
+[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/link-lattice.svg)](https://crates.io/crates/link-lattice)
+[![Downloads](https://img.shields.io/crates/d/link-lattice.svg)](https://crates.io/crates/link-lattice)
+[![docs.rs](https://docs.rs/link-lattice/badge.svg)](https://docs.rs/link-lattice/latest/link_lattice/)
+[![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue.svg)](Cargo.toml)
+[![MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 
 🇺🇸 [English](README.md) | 🇷🇺 **Русский**
 
-[Архитектура](ARCHITECTURE.ru.md) • [Бенчмарки](BENCHMARKS.md) • [История изменений](CHANGELOG.md) • [Крейты](crates/)
+[Архитектура](ARCHITECTURE.ru.md) • [Бенчмарки](BENCHMARKS.md) • [История изменений](CHANGELOG.md) • [Крейты](crates/) • [Проверки релиза](CONTRIBUTING.md#release-verification)
 
 </div>
 
@@ -37,31 +40,83 @@ Link Lattice обрабатывает канальные кадры и пред�
 - `LinkControl` разделяет административное состояние и carrier. Возможности
   реализованы через Cap Potentia Core 0.1.0 и не гарантируют права доступа.
 
-## 💻 Поддерживаемые платформы
+## 💻 Фичи и платформы
 
-| Фича фасада | Бэкенд | Наблюдение carrier |
-| --- | --- | --- |
-| `linux` | Linux, rtnetlink | Да, если ядро сообщило состояние |
-| `macos` | Darwin, ioctl | Не поддерживается |
-| `windows` | Windows, IP Helper | Да, если драйвер сообщил состояние |
+| Подключение | Назначение | Идентификатор интерфейса | Наблюдение carrier |
+| --- | --- | --- | --- |
+| Без фич | Переносимые кодеки, модели и контракты; без нативного бэкенда | Не требуется | Нет бэкенда |
+| `linux` | Управление существующим интерфейсом через rtnetlink | Индекс | Если ядро сообщило состояние |
+| `macos` | Управление через ioctl Darwin | Имя | Не поддерживается |
+| `windows` | IP Helper и настройка драйвера | LUID | Если драйвер сообщил состояние |
 
-По умолчанию нативный бэкенд не выбирается. На Windows сохранение нового MAC
-в драйвере и его активация с перезапуском разделены.
+MTU, MAC и административное состояние относятся к существующему интерфейсу.
+`LinkControl` отличает неизвестный carrier (`Ok(None)`) от отсутствия возможности
+его наблюдать (`Unsupported`). Поддержка операции не означает, что драйвер или
+права доступа позволят её выполнить. На Windows сохранение нового MAC в
+драйвере и его активация с перезапуском разделены.
 
 ## 📦 Установка
 
-Для релиза 0.1.0. Минимальный Rust: **1.100**.
+Минимальная версия Rust: **1.100** (edition 2024). Для переносимых кодеков:
 
 ```toml
 [dependencies]
 link-lattice = "0.1.0"
 ```
 
+Для нативного управления включите свою платформу. Пример для Linux:
+
+```toml
+[dependencies]
+link-lattice = { version = "0.1.0", features = ["linux"] }
+```
+
+В приложении для нескольких ОС задайте фичи в соответствующих секциях
+`target` манифеста Cargo. Бейджи crates.io и docs.rs покажут данные после
+публикации и индексации.
+
 ## 🎓 Быстрый старт
 
-[Пример VLAN без копирования](crates/link-lattice/README.md#quick-start)
-собирается и запускается как doctest. Входные байты должны быть без преамбулы и
-FCS. Кодек не валидирует IP-пакет внутри Ethernet.
+Запишем VLAN-заголовок в свой буфер, прочитаем тег и убедимся, что полезная
+нагрузка указывает на исходные байты, а не на копию.
+
+```rust
+use link_lattice::{
+    ethernet::{EtherType, EthernetFrameRef, VlanTag, encode_header},
+    model::MacAddress,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let source = MacAddress::new([2, 0, 0, 0, 0, 1]);
+    let destination = MacAddress::new([2, 0, 0, 0, 0, 2]);
+    let tag = VlanTag::new(EtherType::VLAN, 42).expect("known VLAN TPID");
+    let mut buffer = [0; 22];
+    let payload = encode_header(&mut buffer, destination, source, &[tag], EtherType::IPV4)?;
+    payload.copy_from_slice(&[0x45, 0, 0, 4]);
+
+    let frame = EthernetFrameRef::parse(&buffer)?;
+    let inner = frame.encapsulated_bounded(1)?;
+    assert_eq!(frame.source(), source);
+    assert_eq!(inner.ether_type(), EtherType::IPV4);
+    assert_eq!(inner.tags().next().unwrap().id(), 42);
+    assert!(std::ptr::eq(inner.payload(), &buffer[18..]));
+    Ok(())
+}
+```
+
+На входе ожидается Ethernet II без преамбулы и FCS. Байты IPv4 в примере
+иллюстративные: Link не проверяет внутренний IP-пакет. Для ARP см.
+[пример с изменением на месте](crates/link-lattice-arp/README.md#quick-start).
+Для управления интерфейсом см.
+[переносимый контракт с проверкой возможностей](crates/link-lattice-platform/README.md#quick-start).
+
+## Границы ответственности
+
+Link разбирает кадры и предоставляет канальные атрибуты. Он не захватывает и
+не передаёт кадры, не создаёт виртуальные интерфейсы, не ведёт таблицу соседей
+и не изменяет маршруты. Эти задачи остаются в Tunnel и Net. Владельцем памяти
+может быть буфер из Materia или Async Lattice, но в графе обычной сборки Link
+эти библиотеки не нужны.
 
 ## 🧩 Крейты
 
@@ -84,6 +139,7 @@ cargo fmt --all --check
 cargo test --locked --workspace --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo package --locked --workspace --all-features
+python3 scripts/check_packages.py
 ```
 
 CI проверяет Linux, macOS и Windows, а также Miri, fuzzing и упаковку.

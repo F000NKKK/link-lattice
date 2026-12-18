@@ -56,6 +56,10 @@ each group before moving to the next:
 4. `link-lattice`.
 
 Create a release tag only after verifying that all eight versions are available
-and an external project can build against the registry packages.
+and an external project can build against the registry packages with no Git
+overrides or local patches. Link the 0.1.0 changelog entry in the GitHub release.
+Then check docs.rs for the facade and each native backend: the default backend
+documentation target must match its OS, and the facade should expose native APIs
+on all three documented targets. Registry and download badges are per crate.
 
 Contributions are licensed under [MPL-2.0](LICENSE).

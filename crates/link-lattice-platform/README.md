@@ -1,5 +1,14 @@
 # link-lattice-platform
 
+[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/link-lattice-platform.svg)](https://crates.io/crates/link-lattice-platform)
+[![Downloads](https://img.shields.io/crates/d/link-lattice-platform.svg)](https://crates.io/crates/link-lattice-platform)
+[![docs.rs](https://docs.rs/link-lattice-platform/badge.svg)](https://docs.rs/link-lattice-platform/latest/link_lattice_platform/)
+[![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue.svg)](https://github.com/F000NKKK/link-lattice/blob/main/Cargo.toml)
+[![MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/F000NKKK/link-lattice/blob/main/LICENSE)
+
+[Repository](https://github.com/F000NKKK/link-lattice) · [Architecture](https://github.com/F000NKKK/link-lattice/blob/main/ARCHITECTURE.md) · [Changelog](https://github.com/F000NKKK/link-lattice/blob/main/CHANGELOG.md)
+
 Shared contracts for controlling an existing interface. Capabilities use Cap
 Potentia; MAC addresses come from Link Model. No device creation, packet
 sockets, executor, or backend selection live here.

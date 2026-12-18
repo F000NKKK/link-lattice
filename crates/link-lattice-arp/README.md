@@ -1,5 +1,14 @@
 # link-lattice-arp
 
+[![CI](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F000NKKK/link-lattice/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/link-lattice-arp.svg)](https://crates.io/crates/link-lattice-arp)
+[![Downloads](https://img.shields.io/crates/d/link-lattice-arp.svg)](https://crates.io/crates/link-lattice-arp)
+[![docs.rs](https://docs.rs/link-lattice-arp/badge.svg)](https://docs.rs/link-lattice-arp/latest/link_lattice_arp/)
+[![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue.svg)](https://github.com/F000NKKK/link-lattice/blob/main/Cargo.toml)
+[![MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/F000NKKK/link-lattice/blob/main/LICENSE)
+
+[Repository](https://github.com/F000NKKK/link-lattice) · [Architecture](https://github.com/F000NKKK/link-lattice/blob/main/ARCHITECTURE.md) · [Changelog](https://github.com/F000NKKK/link-lattice/blob/main/CHANGELOG.md)
+
 Allocation-free ARP wire codec for Ethernet/IPv4, including mutable and owning views.
 
 ## Installation

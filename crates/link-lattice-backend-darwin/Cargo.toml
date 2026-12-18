@@ -11,3 +11,7 @@ description = "Native Darwin link-layer interface address operations"
 link-lattice-model.workspace = true
 link-lattice-platform.workspace = true
 libc = "0.2.189"
+
+[package.metadata.docs.rs]
+default-target = "aarch64-apple-darwin"
+targets = []

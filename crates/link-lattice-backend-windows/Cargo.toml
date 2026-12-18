@@ -18,3 +18,7 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_Networking_WinSock",
     "Win32_System_Registry",
 ] }
+
+[package.metadata.docs.rs]
+default-target = "x86_64-pc-windows-msvc"
+targets = []
