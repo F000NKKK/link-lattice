@@ -245,6 +245,64 @@ mod tests {
     }
 
     #[test]
+    fn link_control_reads_mac_of_an_existing_ethernet_interface() {
+        use crate::NativeCapabilities;
+        use link_lattice_platform::LinkControl;
+        use std::{ffi::CStr, ptr, slice};
+
+        struct Interfaces(*mut libc::ifaddrs);
+        impl Drop for Interfaces {
+            fn drop(&mut self) {
+                // SAFETY: this pointer was returned by a successful getifaddrs.
+                unsafe { libc::freeifaddrs(self.0) };
+            }
+        }
+
+        let mut addr = ptr::null_mut();
+        // SAFETY: the result pointer is writable for getifaddrs.
+        assert_eq!(unsafe { libc::getifaddrs(&mut addr) }, 0);
+        assert!(!addr.is_null(), "getifaddrs returned no interfaces");
+        let interfaces = Interfaces(addr);
+        let mut current = interfaces.0;
+        let mut found = None;
+        while !current.is_null() {
+            // SAFETY: each node and its name and address remain live until freeifaddrs.
+            let entry = unsafe { &*current };
+            current = entry.ifa_next;
+            let address = entry.ifa_addr;
+            if address.is_null() || entry.ifa_name.is_null() {
+                continue;
+            }
+            // SAFETY: a nonnull sa points to the common Darwin sockaddr header.
+            let (family, len) = unsafe { ((*address).sa_family, (*address).sa_len) };
+            if i32::from(family) != libc::AF_LINK {
+                continue;
+            }
+            // SAFETY: the AF_LINK sockaddr is allocated for its declared sa_len.
+            let bytes = unsafe { slice::from_raw_parts(address.cast::<u8>(), usize::from(len)) };
+            const IFT_ETHER: u8 = 0x06;
+            // sockaddr_dl places sdl_type at byte 4.
+            if bytes.get(4) != Some(&IFT_ETHER) {
+                continue;
+            }
+            if let Some(mac) = mac_from_sockaddr_dl(bytes).filter(|mac| mac.is_interface_address())
+            {
+                // SAFETY: getifaddrs supplies a NUL-terminated interface name.
+                let name = unsafe { CStr::from_ptr(entry.ifa_name) }.to_str().unwrap();
+                found = Some((name, mac));
+                break;
+            }
+        }
+
+        let (name, expected) =
+            found.expect("Ethernet interface with a unicast MAC from getifaddrs");
+        assert_eq!(
+            LinkControl::mac_address(&mut NativeCapabilities, name).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
     fn variable_length_link_addresses_respect_declared_bounds() {
         let mut bytes = vec![0; 24];
         bytes[0] = 20;
