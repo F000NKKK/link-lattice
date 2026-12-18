@@ -40,6 +40,8 @@ The shared `link_lattice::platform::LinkControl` contract exposes MAC reads, MTU
 
 ## 🎓 Usage
 
+[Quick start: encode and borrow a VLAN frame](crates/link-lattice/README.md#quick-start).
+
 Use `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` to validate a frame, then `encapsulated()` to inspect inner EtherType, VLAN tags and the borrowed payload.
 `EthernetFrame::from_owner(owner)` retains arbitrary byte storage without
 converting it to a vector. `view()` and `view_mut()` borrow it, while

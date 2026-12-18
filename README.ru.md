@@ -40,6 +40,8 @@
 
 ## 🎓 Использование
 
+[Быстрый старт: собрать VLAN-кадр и прочитать его без копирования](crates/link-lattice/README.md#quick-start).
+
 `link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` разбирает кадр, `encapsulated()` предоставляет внутренний EtherType, теги VLAN и заимствованную нагрузку.
 `EthernetFrame::from_owner(owner)` сохраняет исходного владельца памяти без
 преобразования в `Vec`. `view()` и `view_mut()` заимствуют кадр,
