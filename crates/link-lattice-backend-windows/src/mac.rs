@@ -429,7 +429,6 @@ pub fn restart_and_verify_mac_address(luid: u64, expected: MacAddress) -> io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::NetworkManagement::Ndis::MediaConnectStateUnknown;
 
     #[test]
     fn carrier_state_decoding_keeps_unknown_distinct_from_disconnected() {
