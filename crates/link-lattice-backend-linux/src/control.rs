@@ -164,32 +164,33 @@ impl RouteSocket {
     }
 
     /// Applies one change to the link with `index` (`RTM_NEWLINK`).
+    ///
+    /// Success means the kernel acknowledged the request, without a readback.
     pub fn set_link(&mut self, index: u32, change: LinkChange) -> Result<()> {
-        if index == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "zero interface index",
-            ));
-        }
-        if let LinkChange::Mtu(0) = change {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "MTU must be nonzero",
-            ));
-        }
-        if let LinkChange::Mac(mac) = change {
-            validate_interface_mac(mac)?;
-        }
+        validate_change(index, change)?;
+        self.send_change(index, change)
+    }
+
+    fn send_change(&mut self, index: u32, change: LinkChange) -> Result<()> {
         let sequence = self.next_sequence();
         self.exchange(&encode_change(index, change, sequence), sequence)
             .map(drop)
     }
 
+    fn set_verified(&mut self, index: u32, change: LinkChange) -> Result<()> {
+        validate_change(index, change)?;
+        let query = LinkQuery::Index(index);
+        let before = self.get_link(query)?;
+        if matches!(change, LinkChange::Mac(_)) {
+            observed_mac(&before)?;
+        }
+        self.send_change(index, change)?;
+        verify_effective_change(change, &self.get_link(query)?)
+    }
+
     /// Observes an existing interface's six-byte address in this socket's namespace.
     pub fn mac_address(&mut self, index: u32) -> Result<MacAddress> {
-        self.get_link(LinkQuery::Index(index))?
-            .mac
-            .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no six-byte address"))
+        observed_mac(&self.get_link(LinkQuery::Index(index))?)
     }
 
     /// Observes the effective MTU of an existing interface.
@@ -214,50 +215,20 @@ impl RouteSocket {
     /// flags. A timeout does not establish whether the kernel applied the
     /// request; observe the state before retrying.
     pub fn set_admin_up(&mut self, index: u32, up: bool) -> Result<()> {
-        self.get_link(LinkQuery::Index(index))?;
-        self.set_link(index, LinkChange::AdminUp(up))?;
-        if self.admin_up(index)? != up {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "driver did not apply the requested administrative state",
-            ));
-        }
-        Ok(())
+        self.set_verified(index, LinkChange::AdminUp(up))
     }
 
     /// Requests an MTU change and verifies the effective value by index.
     ///
     /// The interface's administrative state is not changed implicitly.
     pub fn set_mtu(&mut self, index: u32, mtu: u32) -> Result<()> {
-        if mtu == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "MTU must be nonzero",
-            ));
-        }
-        self.get_link(LinkQuery::Index(index))?;
-        self.set_link(index, LinkChange::Mtu(mtu))?;
-        if self.mtu(index)? != mtu {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "driver did not apply the requested MTU",
-            ));
-        }
-        Ok(())
+        self.set_verified(index, LinkChange::Mtu(mtu))
     }
 
     /// Requests a MAC change and verifies the effective address by index.
     /// No implicit administrative-state changes are performed.
     pub fn set_mac_address(&mut self, index: u32, mac: MacAddress) -> Result<()> {
-        self.mac_address(index)?;
-        self.set_link(index, LinkChange::Mac(mac))?;
-        if self.mac_address(index)? != mac {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "driver did not apply the requested address",
-            ));
-        }
-        Ok(())
+        self.set_verified(index, LinkChange::Mac(mac))
     }
 
     fn next_sequence(&mut self) -> u32 {
@@ -403,6 +374,45 @@ fn reserve_datagram(buffer: &mut Vec<u8>, size: usize) -> Result<()> {
 
 fn malformed() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "malformed rtnetlink reply")
+}
+
+fn validate_change(index: u32, change: LinkChange) -> Result<()> {
+    if matches!(change, LinkChange::Mtu(0)) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "MTU must be nonzero",
+        ));
+    }
+    if index == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "zero interface index",
+        ));
+    }
+    if let LinkChange::Mac(mac) = change {
+        validate_interface_mac(mac)?;
+    }
+    Ok(())
+}
+
+fn observed_mac(link: &Link) -> Result<MacAddress> {
+    link.mac
+        .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no six-byte address"))
+}
+
+fn verify_effective_change(change: LinkChange, link: &Link) -> Result<()> {
+    let mismatch = match change {
+        LinkChange::Mtu(mtu) if link.mtu != mtu => "MTU",
+        LinkChange::AdminUp(up) if (link.flags & libc::IFF_UP as u32 != 0) != up => {
+            "administrative state"
+        }
+        LinkChange::Mac(mac) if observed_mac(link)? != mac => "address",
+        _ => return Ok(()),
+    };
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("driver did not apply the requested {mismatch}"),
+    ))
 }
 
 fn finish_lookup(query: LinkQuery<'_>, reply: Option<Link>) -> Result<Link> {
@@ -1317,6 +1327,77 @@ mod tests {
         assert!(link.mtu > 0);
         let error = socket.set_mtu(0, link.mtu).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn change_validation_is_independent_of_kernel_io() {
+        let local = MacAddress::new([2, 0, 0, 0, 0, 1]);
+        for (index, change) in [
+            (0, LinkChange::AdminUp(true)),
+            (7, LinkChange::Mtu(0)),
+            (7, LinkChange::Mac(MacAddress::new([0; 6]))),
+            (7, LinkChange::Mac(MacAddress::new([1, 0, 0, 0, 0, 1]))),
+        ] {
+            assert_eq!(
+                validate_change(index, change).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        for change in [
+            LinkChange::Mtu(1500),
+            LinkChange::Mac(local),
+            LinkChange::AdminUp(false),
+        ] {
+            validate_change(7, change).unwrap();
+        }
+    }
+
+    #[test]
+    fn readback_checks_only_the_requested_property() {
+        let mac = MacAddress::new([2, 0, 0, 0, 0, 1]);
+        let mut link = Link {
+            index: 7,
+            name: "eth0".to_owned(),
+            mtu: 1500,
+            flags: IFF_RUNNING,
+            carrier_up: Some(true),
+            mac: Some(mac),
+        };
+        for change in [
+            LinkChange::Mtu(1500),
+            LinkChange::Mac(mac),
+            LinkChange::AdminUp(false),
+        ] {
+            verify_effective_change(change, &link).unwrap();
+        }
+        for change in [
+            LinkChange::Mtu(9000),
+            LinkChange::Mac(MacAddress::new([2, 0, 0, 0, 0, 2])),
+            LinkChange::AdminUp(true),
+        ] {
+            assert_eq!(
+                verify_effective_change(change, &link).unwrap_err().kind(),
+                io::ErrorKind::Unsupported
+            );
+        }
+        link.mac = None;
+        assert_eq!(
+            verify_effective_change(LinkChange::Mac(mac), &link)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+        verify_effective_change(LinkChange::Mtu(1500), &link).unwrap();
+    }
+
+    #[test]
+    fn invalid_mac_is_rejected_before_looking_up_the_interface() {
+        let mut socket = RouteSocket::open().unwrap();
+        let error = socket
+            .set_mac_address(i32::MAX as u32, MacAddress::new([0; 6]))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(socket.sequence, 0);
     }
 
     #[test]

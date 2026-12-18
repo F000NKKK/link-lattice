@@ -12,6 +12,9 @@
   for a single-interface request instead of accepting ambiguous link properties.
   Lookups by index also reject a reply that identifies a different interface.
 
+- Linux rejects invalid MAC changes before querying the interface; all verified
+  changes validate inputs first and read back the requested attribute.
+
 ## 0.1.0
 
 ### Added
