@@ -41,10 +41,10 @@ and cancellation belong to Async. The standalone `integration/materia`
 workspace tests both published 0.5.0 families without pulling either into
 production Link packages.
 
-The first remaining code candidate is the native request encoder used by
-Linux Net's `interface_config_to_link_change`: move equivalent encoding
-into Link only once a single `RTM_NEWLINK` can still carry MTU and
-administrative state together. Do not replace it with two independent
+The Linux Link backend exposes `link_config_message`, which keeps MTU and
+administrative state in one `RTM_NEWLINK` body. Linux Net can replace the
+encoding in `interface_config_to_link_change` without replacing its
+namespace-bound socket. Do not replace it with two independent
 mutations. Preserve partial-application and namespace semantics; Net keeps
 snapshot re-read and compensation. On Windows, compare the per-IP-family
 MTU writes separately from observed link MTU, and preserve the behavior

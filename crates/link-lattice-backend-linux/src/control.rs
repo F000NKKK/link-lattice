@@ -429,24 +429,45 @@ fn encode_query(query: LinkQuery<'_>, sequence: u32) -> Vec<u8> {
     encode(RouteNetlinkMessage::GetLink(link), sequence)
 }
 
-/// Encodes an `RTM_NEWLINK` request carrying exactly one change.
-fn encode_change(index: u32, change: LinkChange, sequence: u32) -> Vec<u8> {
+/// Builds the native request body to configure an existing link.
+///
+/// Use it with a caller-owned rtnetlink socket: this function does not perform
+/// I/O, switch namespaces or assign a sequence number. MTU and administrative
+/// state can travel in a single request; this does not guarantee atomic
+/// application by the kernel. A missing field leaves it unchanged. Only the
+/// IFF_UP bit is affected when administrative state is present.
+/// The socket owner remains responsible for validating the request and
+/// reading back effective state after partial application.
+#[must_use]
+pub fn link_config_message(index: u32, mtu: Option<u32>, admin_up: Option<bool>) -> LinkMessage {
     let mut link = LinkMessage::default();
     link.header.index = index;
-    match change {
-        LinkChange::Mtu(mtu) => link.attributes.push(LinkAttribute::Mtu(mtu)),
-        LinkChange::Mac(mac) => link
-            .attributes
-            .push(LinkAttribute::Address(mac.octets().to_vec())),
-        LinkChange::AdminUp(up) => {
-            link.header.flags = if up {
-                LinkFlags::Up
-            } else {
-                LinkFlags::empty()
-            };
-            link.header.change_mask = LinkFlags::Up;
-        }
+    if let Some(mtu) = mtu {
+        link.attributes.push(LinkAttribute::Mtu(mtu));
     }
+    if let Some(up) = admin_up {
+        link.header.flags = if up {
+            LinkFlags::Up
+        } else {
+            LinkFlags::empty()
+        };
+        link.header.change_mask = LinkFlags::Up;
+    }
+    link
+}
+
+/// Encodes an `RTM_NEWLINK` request carrying exactly one change.
+fn encode_change(index: u32, change: LinkChange, sequence: u32) -> Vec<u8> {
+    let link = match change {
+        LinkChange::Mtu(mtu) => link_config_message(index, Some(mtu), None),
+        LinkChange::AdminUp(up) => link_config_message(index, None, Some(up)),
+        LinkChange::Mac(mac) => {
+            let mut link = link_config_message(index, None, None);
+            link.attributes
+                .push(LinkAttribute::Address(mac.octets().to_vec()));
+            link
+        }
+    };
     encode(RouteNetlinkMessage::NewLink(link), sequence)
 }
 
@@ -688,6 +709,23 @@ mod tests {
             encode_change(5, LinkChange::AdminUp(false), 2),
             nlmsg(RTM_NEWLINK, REQUEST_ACK, 2, &ifinfomsg(0, 5, 0, IFF_UP))
         );
+    }
+
+    #[test]
+    fn config_encodes_mtu_and_admin_state_in_one_request() {
+        for (admin_up, flags, mask) in [
+            (Some(true), IFF_UP, IFF_UP),
+            (Some(false), 0, IFF_UP),
+            (None, 0, 0),
+        ] {
+            let mut expected = ifinfomsg(0, 5, flags, mask);
+            expected.extend_from_slice(&nla(IFLA_MTU, &9000u32.to_ne_bytes()));
+            let message = link_config_message(5, Some(9000), admin_up);
+            assert_eq!(
+                encode(RouteNetlinkMessage::NewLink(message), 23),
+                nlmsg(RTM_NEWLINK, REQUEST_ACK, 23, &expected),
+            );
+        }
     }
 
     #[test]

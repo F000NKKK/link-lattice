@@ -3,7 +3,7 @@
 #![warn(missing_docs)]
 
 mod control;
-pub use control::{Link, LinkChange, LinkQuery, RouteSocket};
+pub use control::{Link, LinkChange, LinkQuery, RouteSocket, link_config_message};
 
 use link_lattice_model::{Capability, CapabilityProvider};
 
