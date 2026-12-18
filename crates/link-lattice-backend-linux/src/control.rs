@@ -1032,8 +1032,8 @@ mod tests {
     fn real_carrier_state_tracks_peer_admin_state() {
         let name = std::env::var("LATTICE_TEST_CARRIER_INTERFACE")
             .expect("disposable veth interface name required");
-        let peer_name = std::env::var("LATTICE_TEST_CARRIER_PEER")
-            .expect("disposable veth peer name required");
+        let peer_name =
+            std::env::var("LATTICE_TEST_CARRIER_PEER").expect("disposable veth peer name required");
         let mut socket = RouteSocket::open().unwrap();
         let link = socket.get_link(LinkQuery::Name(&name)).unwrap();
         let peer = socket.get_link(LinkQuery::Name(&peer_name)).unwrap();

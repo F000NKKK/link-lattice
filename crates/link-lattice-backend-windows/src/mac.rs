@@ -431,10 +431,7 @@ mod tests {
 
     #[test]
     fn carrier_state_decoding_keeps_unknown_distinct_from_disconnected() {
-        assert_eq!(
-            decode_carrier_state(MediaConnectStateConnected),
-            Some(true)
-        );
+        assert_eq!(decode_carrier_state(MediaConnectStateConnected), Some(true));
         assert_eq!(
             decode_carrier_state(MediaConnectStateDisconnected),
             Some(false)
