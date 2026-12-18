@@ -31,6 +31,49 @@ class ReleaseNotesTests(unittest.TestCase):
             release.release_notes("## 0.2.0\n\n## 0.1.0\nNotes.\n", "0.2.0", require_finalized=True)
 
 
+class CandidateTests(unittest.TestCase):
+    def assert_publication_gate(self, remote_after_preflight):
+        candidate = "a" * 40
+        remote_sha = candidate
+
+        def command(*args, **kwargs):
+            if args == ("git", "rev-parse", "HEAD"):
+                return candidate
+            if args == ("git", "status", "--porcelain"):
+                return ""
+            if args == ("git", "ls-remote", "origin", "refs/heads/main"):
+                return f"{remote_sha}\trefs/heads/main" if remote_sha else ""
+            self.fail(f"unexpected command: {args}")
+
+        def preflight():
+            nonlocal remote_sha
+            remote_sha = remote_after_preflight
+
+        with (
+            patch.object(release.sys, "argv", ["release.py", "--publish", "--expect", candidate]),
+            patch.object(release, "run", side_effect=command),
+            patch.object(release, "check_workspace", return_value=("0.2.0", "Release notes")),
+            patch.object(release, "preflight", side_effect=preflight) as check,
+            patch.object(release, "publish") as publish,
+        ):
+            if remote_after_preflight == candidate:
+                release.main()
+                publish.assert_called_once_with(candidate, "0.2.0", "Release notes", None)
+            else:
+                with self.assertRaisesRegex(ValueError, "origin/main changed during preflight"):
+                    release.main()
+                publish.assert_not_called()
+            check.assert_called_once_with()
+
+    def test_preflight_aborts_if_main_moves_or_disappears(self):
+        for remote_sha in ("b" * 40, None):
+            with self.subTest(remote_sha=remote_sha):
+                self.assert_publication_gate(remote_sha)
+
+    def test_preflight_allows_unchanged_candidate(self):
+        self.assert_publication_gate("a" * 40)
+
+
 class RetryTests(unittest.TestCase):
     def test_future_and_stale_rate_limit(self):
         message = "error (status 429 Too Many Requests): Please try again after Fri, 18 Dec 2026 12:56:35 GMT"

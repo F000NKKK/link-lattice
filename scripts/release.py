@@ -107,6 +107,12 @@ def verify_archive(name: str, version: str, sha: str, checksum: str, *,
                 raise ValueError(f"{stem}: already published with different package contents: {', '.join(differences)}")
 
 
+def origin_main() -> str | None:
+    result = run("git", "ls-remote", "origin", "refs/heads/main", capture=True)
+    ref = result.split()
+    return ref[0] if ref else None
+
+
 def remote_tag(tag: str) -> str | None:
     base = f"refs/tags/{tag}"
     rows = run("git", "ls-remote", "--tags", "origin", base, f"{base}^{{}}", capture=True)
@@ -272,8 +278,7 @@ def main() -> None:
         sha = run("git", "rev-parse", "HEAD", capture=True)
         if args.expect != sha or run("git", "status", "--porcelain", capture=True):
             raise ValueError("publication requires a clean checkout at the exact --expect commit")
-        origin = run("git", "ls-remote", "origin", "refs/heads/main", capture=True).split()
-        if not origin or origin[0] != sha:
+        if origin_main() != sha:
             raise ValueError("the candidate must be current origin/main")
         if args.resume_from:
             predecessor = args.resume_from
@@ -287,6 +292,8 @@ def main() -> None:
     if args.publish:
         if run("git", "rev-parse", "HEAD", capture=True) != sha or run("git", "status", "--porcelain", capture=True):
             raise ValueError("preflight changed the checkout; publication aborted")
+        if origin_main() != sha:
+            raise ValueError("origin/main changed during preflight; publication was not started")
         publish(sha, version, notes, args.resume_from)
     else:
         print("Preflight passed; no packages or tags were published.")

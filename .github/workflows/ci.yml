@@ -172,6 +172,8 @@ jobs:
           toolchain: "1.100"
       - name: Check minimum supported Rust
         run: cargo check --workspace --all-features
+      - name: Test release checks and recovery without publishing
+        run: python3 -B scripts/test_release.py
       - name: Build and verify all workspace packages before publishing
         run: cargo package --workspace --all-features
       - name: Verify packaged READMEs and run the external Quick Start
