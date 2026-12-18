@@ -188,6 +188,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Build the Linux test binary as runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p link-lattice-backend-linux --lib --no-run --message-format=json |
+            python3 -c '
+          import json, sys
+          binaries = [m["executable"] for m in map(json.loads, sys.stdin)
+                      if m.get("reason") == "compiler-artifact" and m.get("executable")]
+          binary, = binaries
+          print(f"LINK_LINUX_TEST_BIN={binary}")
+          ' >> "$GITHUB_ENV"
       - name: Linux disposable Ethernet device
         if: runner.os == 'Linux'
         shell: bash
@@ -202,30 +214,24 @@ jobs:
           sudo ip link add dev "$left" type veth peer name "$peer"
           sudo ip link set dev "$left" up
           sudo ip link set dev "$peer" up
-          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
-            cargo test -p link-lattice-backend-linux --lib -- \
-              --ignored --exact control::tests::real_mac_round_trip | tee "$RUNNER_TEMP/mac.log"
+          sudo env "LATTICE_TEST_MAC_INTERFACE=$name" \
+            "$LINK_LINUX_TEST_BIN" --ignored --exact control::tests::real_mac_round_trip | tee "$RUNNER_TEMP/mac.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mac.log"
-          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
-            cargo test -p link-lattice-backend-linux --lib -- \
-              --ignored --exact control::tests::real_admin_state_round_trip | tee "$RUNNER_TEMP/admin-state.log"
+          sudo env "LATTICE_TEST_MAC_INTERFACE=$name" \
+            "$LINK_LINUX_TEST_BIN" --ignored --exact control::tests::real_admin_state_round_trip | tee "$RUNNER_TEMP/admin-state.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/admin-state.log"
-          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_MAC_INTERFACE=$name" \
-            cargo test -p link-lattice-backend-linux --lib -- \
-              --ignored --exact control::tests::real_mtu_round_trip_preserves_administrative_state | tee "$RUNNER_TEMP/mtu.log"
+          sudo env "LATTICE_TEST_MAC_INTERFACE=$name" \
+            "$LINK_LINUX_TEST_BIN" --ignored --exact control::tests::real_mtu_round_trip_preserves_administrative_state | tee "$RUNNER_TEMP/mtu.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/mtu.log"
-          sudo env "PATH=$PATH" "HOME=$HOME" "LATTICE_TEST_CARRIER_INTERFACE=$left" "LATTICE_TEST_CARRIER_PEER=$peer" \
-            cargo test -p link-lattice-backend-linux --lib -- \
-              --ignored --exact control::tests::real_carrier_state_tracks_peer_admin_state | tee "$RUNNER_TEMP/carrier.log"
+          sudo env "LATTICE_TEST_CARRIER_INTERFACE=$left" "LATTICE_TEST_CARRIER_PEER=$peer" \
+            "$LINK_LINUX_TEST_BIN" --ignored --exact control::tests::real_carrier_state_tracks_peer_admin_state | tee "$RUNNER_TEMP/carrier.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/carrier.log"
       - name: Linux disposable SIT and GRE devices
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --locked -p link-lattice-backend-linux --lib --no-run
-          sudo env "PATH=$PATH" "HOME=$HOME" CARGO_NET_OFFLINE=true \
-            unshare --net bash -euo pipefail -c '
+          sudo unshare --net bash -euo pipefail -c '
               ip link set dev lo up
               ip addr add 192.0.2.1/32 dev lo
               ip -6 addr add 2001:db8::1/128 dev lo nodad
@@ -236,7 +242,6 @@ jobs:
                 ip link set dev "$name" mtu 1400 up
                 ip -json -details link show dev "$name" | python3 -c "import json, sys; link, = json.load(sys.stdin); print(link); sys.exit(0 if link.get(\"address\") else 1)"
               done
-              cargo test --locked -p link-lattice-backend-linux --lib -- \
-                --ignored --exact control::tests::real_tunnel_properties_do_not_require_a_mac
-            ' | tee "$RUNNER_TEMP/tunnel-properties.log"
+              "$1" --ignored --exact control::tests::real_tunnel_properties_do_not_require_a_mac
+            ' bash "$LINK_LINUX_TEST_BIN" | tee "$RUNNER_TEMP/tunnel-properties.log"
           grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/tunnel-properties.log"
