@@ -8,6 +8,9 @@
   tunnel and InfiniBand interfaces with valid native addresses. These addresses
   are not exposed as MAC addresses.
 
+- Linux rejects a zero interface index or an extra link record before the ACK
+  for a single-interface request instead of accepting ambiguous link properties.
+
 ## 0.1.0
 
 ### Added

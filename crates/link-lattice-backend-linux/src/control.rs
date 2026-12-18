@@ -510,6 +510,10 @@ fn decode_datagram(datagram: &[u8], sequence: u32, reply: &mut Reply) -> Result<
                     };
                 }
                 NetlinkPayload::InnerMessage(RouteNetlinkMessage::NewLink(link)) => {
+                    // This is a single-interface exchange, not a link dump.
+                    if reply.link.is_some() {
+                        return Err(malformed());
+                    }
                     reply.link = Some(decode_link(link)?);
                 }
                 NetlinkPayload::Done(_) | NetlinkPayload::Overrun(_) => {
@@ -556,6 +560,9 @@ fn decode_mac(layer: LinkLayerType, address: &[u8]) -> Result<Option<MacAddress>
 }
 
 fn decode_link(message: LinkMessage) -> Result<Link> {
+    if message.header.index == 0 {
+        return Err(malformed());
+    }
     let mut name = None;
     let mut mtu = None;
     let mut carrier_up = None;
@@ -777,6 +784,51 @@ mod tests {
                 mac: None,
             })
         );
+    }
+
+    #[test]
+    fn one_link_reply_cannot_be_replaced_by_a_second_record() {
+        let response = |index| {
+            link_reply(
+                11,
+                ARPHRD_ETHER,
+                index,
+                IFF_UP,
+                &[
+                    nla(IFLA_IFNAME, b"eth0\0"),
+                    nla(IFLA_MTU, &1500u32.to_ne_bytes()),
+                ],
+            )
+        };
+        let mut reply = Reply::default();
+        assert!(!decode_datagram(&response(7), 11, &mut reply).unwrap());
+        for index in [7, 8] {
+            let error = decode_datagram(&response(index), 11, &mut reply).unwrap_err();
+            assert!(is_unknown(&error));
+            assert_eq!(reply.link.as_ref().unwrap().index, 7);
+        }
+
+        let mut datagram = response(7);
+        datagram.extend_from_slice(&response(8));
+        datagram.extend_from_slice(&ack(11, 0, &[]));
+        let error = decode_datagram(&datagram, 11, &mut Reply::default()).unwrap_err();
+        assert!(is_unknown(&error));
+    }
+
+    #[test]
+    fn zero_index_is_not_a_valid_reply_interface() {
+        let response = link_reply(
+            11,
+            ARPHRD_ETHER,
+            0,
+            IFF_UP,
+            &[
+                nla(IFLA_IFNAME, b"eth0\0"),
+                nla(IFLA_MTU, &1500u32.to_ne_bytes()),
+            ],
+        );
+        let error = decode_datagram(&response, 11, &mut Reply::default()).unwrap_err();
+        assert!(is_unknown(&error));
     }
 
     #[test]
