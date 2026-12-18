@@ -75,3 +75,65 @@ fn edits_qinq_arp_in_the_original_async_slot_and_returns_capacity_once() {
     drop(reused);
     assert_eq!(pool.available(), 1);
 }
+
+#[test]
+fn rejected_qinq_arp_keeps_all_bytes_and_releases_the_same_async_slot() {
+    use link_lattice::{
+        ArpFrameError,
+        arp::{PACKET_LEN, PacketError},
+        ethernet::FrameError,
+    };
+
+    const INNER: usize = 22;
+    let mut valid = [0xa5; 64];
+    valid[12..INNER].copy_from_slice(&[0x88, 0xa8, 0, 42, 0x81, 0, 0, 7, 8, 6]);
+    valid[INNER..INNER + 8].copy_from_slice(&[0, 1, 8, 0, 6, 4, 0, 1]);
+
+    let mut not_arp = valid;
+    not_arp[20..22].copy_from_slice(&EtherType::IPV4.get().to_be_bytes());
+    let mut wrong_address_format = valid;
+    wrong_address_format[INNER + 4] = 8;
+    for (bytes, len, error) in [
+        (
+            valid,
+            INNER - 1,
+            ArpFrameError::Ethernet(FrameError::Truncated),
+        ),
+        (
+            valid,
+            INNER + PACKET_LEN - 1,
+            ArpFrameError::Packet(PacketError::Truncated),
+        ),
+        (
+            wrong_address_format,
+            valid.len(),
+            ArpFrameError::Packet(PacketError::UnsupportedFormat),
+        ),
+        (not_arp, valid.len(), ArpFrameError::NotArp),
+    ] {
+        let pool = AsyncSlabPool::new(Layout::from_size_align(len, 64).unwrap(), 1).unwrap();
+        let mut lease = pool.try_acquire().unwrap();
+        lease.as_mut().copy_from_slice(&bytes[..len]);
+        let pointer = lease.as_ref().as_ptr();
+        let mut frame =
+            EthernetFrame::from_owner(lease).unwrap_or_else(|(error, _)| panic!("{error}"));
+
+        assert!(matches!(parse_arp(&frame.view().unwrap()), Err(actual) if actual == error));
+        assert!(
+            matches!(parse_arp_mut(&mut frame.view_mut().unwrap()), Err(actual) if actual == error)
+        );
+        assert!(pool.try_acquire().is_err());
+
+        let lease = frame.into_owner();
+        assert_eq!(lease.as_ref().as_ptr(), pointer);
+        assert_eq!(lease.as_ref(), &bytes[..len]);
+        assert!(pool.try_acquire().is_err());
+        drop(lease);
+
+        let reused = pool.try_acquire().unwrap();
+        assert_eq!(reused.as_ref().as_ptr(), pointer);
+        assert!(pool.try_acquire().is_err());
+        drop(reused);
+        assert_eq!(pool.available(), 1);
+    }
+}
