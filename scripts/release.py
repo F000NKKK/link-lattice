@@ -114,7 +114,7 @@ def remote_tag(tag: str) -> str | None:
     return refs.get(f"{base}^{{}}", refs.get(base))
 
 
-def check_workspace() -> tuple[str, str]:
+def check_workspace(*, require_finalized: bool = False) -> tuple[str, str]:
     if not (ROOT / "Cargo.lock").exists():
         run("cargo", "generate-lockfile")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--no-deps", "--format-version", "1", capture=True))
@@ -133,16 +133,25 @@ def check_workspace() -> tuple[str, str]:
             raise ValueError(f"review publication order for {name}: {sorted(internal)}")
     version = versions.pop()
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    heading = re.search(rf"^## {re.escape(version)}(?: \(unreleased\))?\s*$", changelog, re.M)
+    return version, release_notes(changelog, version, require_finalized=require_finalized)
+
+
+def release_notes(changelog: str, version: str, *, require_finalized: bool = False) -> str:
+    heading = re.search(
+        rf"^## {re.escape(version)}(?P<draft> \(unreleased\))?[ \t]*$", changelog, re.M
+    )
     if heading is None:
         raise ValueError(f"CHANGELOG.md has no entry for {version}")
+    if require_finalized and heading["draft"]:
+        raise ValueError(f"{version} is marked unreleased in CHANGELOG.md; publication was not started")
     notes = re.split(r"^## ", changelog[heading.end():], maxsplit=1, flags=re.M)[0].strip()
     if not notes:
         raise ValueError("release notes are empty")
-    return version, notes
+    return notes
 
 
 def preflight() -> None:
+    run(sys.executable, "-B", "scripts/test_release.py")
     run("cargo", "fmt", "--all", "--check")
     run("cargo", "test", "--locked", "--workspace", "--all-features")
     run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings")
@@ -272,7 +281,7 @@ def main() -> None:
                     or subprocess.run(["git", "merge-base", "--is-ancestor", predecessor, sha],
                                       cwd=ROOT).returncode):
                 raise ValueError("--resume-from must be the full SHA of an ancestor; use a full clone")
-    version, notes = check_workspace()
+    version, notes = check_workspace(require_finalized=args.publish)
     print(f"Checking Link Lattice {version}: {', '.join(PACKAGES)}", flush=True)
     preflight()
     if args.publish:

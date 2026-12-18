@@ -13,6 +13,24 @@ from unittest.mock import patch
 import release
 
 
+class ReleaseNotesTests(unittest.TestCase):
+    def test_unreleased_notes_are_accepted_by_checks_but_not_publication(self):
+        changelog = "# Changelog\n\n## 0.2.0 (unreleased)\n\nDraft notes.\n\n## 0.1.0\n\nPrevious release.\n"
+        self.assertEqual(release.release_notes(changelog, "0.2.0"), "Draft notes.")
+        with self.assertRaisesRegex(ValueError, "publication was not started"):
+            release.release_notes(changelog, "0.2.0", require_finalized=True)
+        self.assertEqual(
+            release.release_notes(changelog, "0.1.0", require_finalized=True), "Previous release."
+        )
+
+    def test_finalizing_does_not_change_release_notes(self):
+        self.assertEqual(
+            release.release_notes("## 0.2.0\n\nReady.\n", "0.2.0", require_finalized=True), "Ready."
+        )
+        with self.assertRaisesRegex(ValueError, "release notes are empty"):
+            release.release_notes("## 0.2.0\n\n## 0.1.0\nNotes.\n", "0.2.0", require_finalized=True)
+
+
 class RetryTests(unittest.TestCase):
     def test_future_and_stale_rate_limit(self):
         message = "error (status 429 Too Many Requests): Please try again after Fri, 18 Dec 2026 12:56:35 GMT"

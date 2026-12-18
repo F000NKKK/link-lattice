@@ -57,6 +57,8 @@ restart and activation.
 
 ## 📦 Installation
 
+The latest published release is 0.1.0. The main branch builds 0.2.0, which is not yet published.
+
 Minimum supported Rust: **1.100** (edition 2024). For portable codecs:
 
 ```toml
