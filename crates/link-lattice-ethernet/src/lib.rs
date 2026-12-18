@@ -536,6 +536,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn skipping_tags_preserves_tpid_and_remaining_length() {
+        let mut bytes = [0; HEADER_LEN + 16];
+        let known = [
+            VlanTag::new(EtherType::VLAN, 17).unwrap(),
+            VlanTag::new(EtherType::SERVICE_VLAN, 42).unwrap(),
+            VlanTag::new(EtherType::VLAN, 0x1007).unwrap(),
+            VlanTag::new(EtherType::SERVICE_VLAN, 99).unwrap(),
+        ];
+        encode_header(
+            &mut bytes,
+            MacAddress::new([2; 6]),
+            MacAddress::new([4; 6]),
+            &known,
+            EtherType::IPV4,
+        )
+        .unwrap();
+        let inner = EthernetFrameRef::parse(&bytes)
+            .unwrap()
+            .encapsulated()
+            .unwrap();
+        let mut tags = inner.tags();
+        assert_eq!(tags.nth(1), Some(known[1]));
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags.next(), Some(known[2]));
+        assert_eq!(tags.next(), Some(known[3]));
+        assert_eq!(tags.len(), 0);
+        assert!(tags.next().is_none());
+
+        let mut tags = inner.tags();
+        assert!(tags.nth(usize::MAX).is_none());
+        assert_eq!(tags.len(), 0);
+        assert!(tags.next().is_none());
+    }
+
+    #[test]
     fn mutable_encapsulation_preserves_layout_and_storage() {
         let mut bytes = [0xa5; HEADER_LEN + 8 + 4];
         let tags = [

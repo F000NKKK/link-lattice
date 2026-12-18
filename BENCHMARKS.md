@@ -186,6 +186,22 @@ Small differences are inconclusive: at 4,096 buffers and 9,014 bytes,
 the VLAN runs ranged from 5.75 to 8.48 ns/frame for Link and from 5.57
 to 13.78 for etherparse.
 
+### VLAN iterator experiment (not adopted)
+
+A prototype carried the next TPID in the iterator instead of looking it up
+from the previous chunk. Parser validation was unchanged. Compared with
+`7ecf854`, eight alternating A/B pairs on AMD EPYC 9V74, logical CPU 0,
+Rust 1.100.0. Both examples consume the full tags:
+
+| 1,514-byte frames | Baseline, ns/frame | Prototype, ns/frame |
+| :--- | ---: | ---: |
+| Single VLAN, one frame | 2.935 | 3.405 |
+| QinQ, one frame | 4.235 | 4.770 |
+| QinQ, 4,096 buffers | 6.345 | 7.370 |
+
+The stateful iterator made all three scenarios slower on this setup.
+The production iterator remains unchanged.
+
 ### Historical QinQ inlining comparison
 
 A/B on Linux x86_64, AMD EPYC 9V74, Rust 1.100.0, single pinned logical
