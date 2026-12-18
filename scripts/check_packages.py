@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify packaged READMEs and run the facade example from packaged crates."""
+"""Verify packaged READMEs and run facade examples using packaged crates."""
 
 import json
 import re
@@ -39,13 +39,15 @@ def run_example(archives: dict[str, Path]) -> None:
                 package.extractall(root / "archives", filter="data")
 
         facade = archives["link-lattice"].stem
-        readme = (root / "archives" / facade / "README.md").read_text(encoding="utf-8")
+        facade_root = root / "archives" / facade
+        readme = (facade_root / "README.md").read_text(encoding="utf-8")
         snippet = quick_start(readme)
 
         version = facade.removeprefix("link-lattice-")
         feature = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
         manifest = (
             '[package]\nname = "link-archive-smoke"\nversion = "0.0.0"\nedition = "2024"\n'
+            'default-run = "link-archive-smoke"\n'
             f'\n[dependencies]\nlink-lattice = {{ version = "={version}", default-features = false }}\n'
         )
         if feature:
@@ -68,6 +70,17 @@ def run_example(archives: dict[str, Path]) -> None:
                 check=True,
             )
             print(f"packaged facade Quick start with {feature}: passed", flush=True)
+
+        examples = root / "src" / "bin"
+        examples.mkdir()
+        (examples / "bounded_arp.rs").write_bytes(
+            (facade_root / "examples" / "bounded_arp.rs").read_bytes()
+        )
+        subprocess.run(
+            ["cargo", "run", "--quiet", "--locked", "--bin", "bounded_arp"],
+            cwd=root, check=True,
+        )
+        print("packaged facade bounded ARP example: passed", flush=True)
 
 
 def main() -> None:

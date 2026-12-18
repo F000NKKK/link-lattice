@@ -52,6 +52,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The payload is illustrative; Link does not validate IP packets or check the
 Ethernet FCS. Supply frame bytes without the preamble or FCS.
 
+## ARP with a VLAN budget
+
+In Link 0.2, use `parse_arp_bounded` to read or `parse_arp_mut_bounded` to
+edit ARP in the original frame. A budget of zero accepts untagged ARP only;
+two allows QinQ. `BoundedArpFrameError::TagLimit` leaves mutable input unchanged.
+
+The [bounded ARP example](examples/bounded_arp.rs) uses a local buffer and
+does not send packets. From the repository, run
+`cargo run -p link-lattice --example bounded_arp`.
+
 ## Native interface control
 
 Opt into `linux`, `macos` or `windows` to expose the matching native backend.
