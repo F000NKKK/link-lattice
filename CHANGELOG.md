@@ -11,8 +11,8 @@
 ### Fixed
 
 - Linux link lookups preserve MTU, administrative state and carrier for IPv4/IPv6
-  tunnel and InfiniBand interfaces with valid native addresses. These addresses
-  are not exposed as MAC addresses.
+  tunnel, SIT, GRE and InfiniBand interfaces with valid native addresses.
+  These addresses are not exposed as MAC addresses.
 
 - Linux rejects a zero interface index or an extra link record before the ACK
   for a single-interface request instead of accepting ambiguous link properties.

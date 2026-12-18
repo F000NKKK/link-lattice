@@ -564,8 +564,8 @@ fn nack(code: i32) -> io::Error {
 /// known native address formats without exposing them as Ethernet addresses.
 fn decode_mac(layer: LinkLayerType, address: &[u8]) -> Result<Option<MacAddress>> {
     let native_len = match layer {
-        LinkLayerType::Tunnel => 4,
-        LinkLayerType::Tunnel6 => 16,
+        LinkLayerType::Tunnel | LinkLayerType::Sit | LinkLayerType::Ipgre => 4,
+        LinkLayerType::Tunnel6 | LinkLayerType::Ip6gre => 16,
         LinkLayerType::Infiniband => 20,
         _ => {
             return MacAddress::from_slice(address)
@@ -632,6 +632,7 @@ mod tests {
     const IFF_RUNNING: u32 = 0x40;
     const ARPHRD_NONE: u16 = 0xfffe;
     const ARPHRD_ETHER: u16 = 1;
+    const ARPHRD_IP6GRE: u16 = 823;
 
     /// One netlink message: header plus `payload`, padded to 4 bytes.
     fn nlmsg(kind: u16, flags: u16, sequence: u32, payload: &[u8]) -> Vec<u8> {
@@ -1110,6 +1111,9 @@ mod tests {
         for (link_type, address_len) in [
             (libc::ARPHRD_TUNNEL, 4),
             (libc::ARPHRD_TUNNEL6, 16),
+            (libc::ARPHRD_SIT, 4),
+            (libc::ARPHRD_IPGRE, 4),
+            (ARPHRD_IP6GRE, 16),
             (libc::ARPHRD_INFINIBAND, 20),
         ] {
             let frame = |address: &[u8]| {
@@ -1138,9 +1142,9 @@ mod tests {
             assert_eq!(link.carrier_up, Some(true));
             assert_eq!(link.mac, None);
             // A malformed native address must not be accepted as a six-byte MAC.
-            for len in [6, address_len - 1] {
+            for len in [6, address_len - 1, address_len + 1] {
                 assert!(is_unknown(
-                    &decode_datagram(&frame(&[1; 20][..len]), 1, &mut Reply::default())
+                    &decode_datagram(&frame(&[1; 21][..len]), 1, &mut Reply::default())
                         .unwrap_err()
                 ));
             }
