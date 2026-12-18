@@ -159,8 +159,8 @@ impl RouteSocket {
             _ => {}
         }
         let sequence = self.next_sequence();
-        self.exchange(&encode_query(query, sequence), sequence)?
-            .ok_or_else(malformed)
+        let reply = self.exchange(&encode_query(query, sequence), sequence)?;
+        finish_lookup(query, reply)
     }
 
     /// Applies one change to the link with `index` (`RTM_NEWLINK`).
@@ -403,6 +403,16 @@ fn reserve_datagram(buffer: &mut Vec<u8>, size: usize) -> Result<()> {
 
 fn malformed() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "malformed rtnetlink reply")
+}
+
+fn finish_lookup(query: LinkQuery<'_>, reply: Option<Link>) -> Result<Link> {
+    let link = reply.ok_or_else(malformed)?;
+    // Only the index identifies the same interface across a rename. A
+    // name lookup may use an alias and receive the canonical name.
+    if matches!(query, LinkQuery::Index(index) if index != link.index) {
+        return Err(malformed());
+    }
+    Ok(link)
 }
 
 /// Retries interrupted socket calls, preserving other native errors.
@@ -784,6 +794,43 @@ mod tests {
                 mac: None,
             })
         );
+    }
+
+    #[test]
+    fn indexed_lookup_requires_the_same_interface_in_the_reply() {
+        let sequence = 11;
+        let mut datagram = link_reply(
+            sequence,
+            ARPHRD_ETHER,
+            7,
+            IFF_UP,
+            &[
+                nla(IFLA_IFNAME, b"eth0\0"),
+                nla(IFLA_MTU, &1500u32.to_ne_bytes()),
+            ],
+        );
+        datagram.extend_from_slice(&ack(sequence, 0, &[]));
+        let mut reply = Reply::default();
+        assert!(decode_datagram(&datagram, sequence, &mut reply).unwrap());
+        assert_eq!(
+            finish_lookup(LinkQuery::Index(7), reply.link.clone())
+                .unwrap()
+                .index,
+            7
+        );
+        // A name can be an alias; accept the kernel's canonical name in the reply.
+        assert_eq!(
+            finish_lookup(LinkQuery::Name("eth-alias"), reply.link.clone())
+                .unwrap()
+                .name,
+            "eth0"
+        );
+        assert!(is_unknown(
+            &finish_lookup(LinkQuery::Index(8), reply.link).unwrap_err()
+        ));
+        assert!(is_unknown(
+            &finish_lookup(LinkQuery::Index(7), None).unwrap_err()
+        ));
     }
 
     #[test]

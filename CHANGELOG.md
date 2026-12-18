@@ -10,6 +10,7 @@
 
 - Linux rejects a zero interface index or an extra link record before the ACK
   for a single-interface request instead of accepting ambiguous link properties.
+  Lookups by index also reject a reply that identifies a different interface.
 
 ## 0.1.0
 
