@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use link_lattice_arp::{ArpPacket, ArpPacketRef, Operation, PACKET_LEN, encode_packet};
+use link_lattice_arp::{ArpPacket, ArpPacketRef, PACKET_LEN, encode_packet};
 
 fuzz_target!(|bytes: &[u8]| {
     // Exercise the parser on arbitrary untrusted input.

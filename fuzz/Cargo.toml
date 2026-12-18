@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 link-lattice-ethernet = { path = "../crates/link-lattice-ethernet" }
+link-lattice-model = { path = "../crates/link-lattice-model" }
 link-lattice-arp = { path = "../crates/link-lattice-arp" }
 
 [workspace]
