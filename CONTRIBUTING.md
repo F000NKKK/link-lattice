@@ -27,8 +27,9 @@ To publish an approved candidate, first finalize its entry in
 `python3 scripts/release.py --publish --expect <full-current-main-sha>`
 from a clean checkout with crates.io and GitHub CLI credentials configured.
 It runs the preflight, publishes missing crates in dependency order, runs
-the external Quick Start against crates.io and only then creates the tag
-and GitHub release. The script waits and retries on crates.io rate limits.
+the external Quick Start against crates.io without a backend and, on supported
+hosts, with the native backend. Only then does it create the tag and GitHub
+release. The script waits and retries on crates.io rate limits.
 If publication stops after some crates are uploaded, run the same command
 again from the same commit once the published packages have been indexed.
 
@@ -68,7 +69,7 @@ each group before moving to the next:
 
 Create a release tag only after verifying that all eight versions are available
 and an external project can build against the registry packages with no Git
-overrides or local patches. Link the 0.1.0 changelog entry in the GitHub release.
+overrides or local patches. Use the corresponding changelog entry in the GitHub release.
 Then check docs.rs for the facade and each native backend: the default backend
 documentation target must match its OS, and the facade should expose native APIs
 on all three documented targets. Registry and download badges are per crate.

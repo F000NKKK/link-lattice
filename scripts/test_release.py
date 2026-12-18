@@ -7,8 +7,9 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import release
 
@@ -72,6 +73,31 @@ class CandidateTests(unittest.TestCase):
 
     def test_preflight_allows_unchanged_candidate(self):
         self.assert_publication_gate("a" * 40)
+
+
+class RegistryQuickStartTests(unittest.TestCase):
+    @patch.object(release.subprocess, "run")
+    def test_registry_consumer_checks_both_profiles_on_linux(self, run):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(release, "host_backend_feature", return_value="linux"):
+                release.registry_quick_start(root, "0.2.0")
+            manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+            self.assertEqual(
+                manifest["dependencies"]["link-lattice"],
+                {"version": "=0.2.0", "default-features": False},
+            )
+            self.assertEqual(manifest["features"], {"native": ["link-lattice/linux"]})
+            self.assertNotIn("patch", manifest)
+            self.assertTrue((root / "src/main.rs").is_file())
+            self.assertEqual(
+                run.call_args_list,
+                [
+                    call(["cargo", "run", "--quiet"], cwd=root, check=True),
+                    call(["cargo", "run", "--quiet", "--locked", "--features", "native"],
+                         cwd=root, check=True),
+                ],
+            )
 
 
 class RetryTests(unittest.TestCase):

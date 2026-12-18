@@ -20,7 +20,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.dont_write_bytecode = True
-from check_packages import quick_start
+from check_packages import host_backend_feature, quick_start, quick_start_manifest, run_quick_start
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,6 +212,15 @@ def upload(name: str, version: str) -> str:
     raise ValueError(f"registry did not index {name} {version}; retry once it appears")
 
 
+def registry_quick_start(root: Path, version: str) -> None:
+    feature = host_backend_feature()
+    (root / "Cargo.toml").write_text(quick_start_manifest(version, feature), encoding="utf-8")
+    (root / "src").mkdir()
+    readme = (ROOT / "crates/link-lattice/README.md").read_text(encoding="utf-8")
+    (root / "src/main.rs").write_text(quick_start(readme), encoding="utf-8")
+    run_quick_start(root, "registry", feature)
+
+
 def publish(sha: str, version: str, notes: str, resume_from: str | None = None) -> None:
     tag = f"v.{version}"
     before = remote_tag(tag)
@@ -238,15 +247,7 @@ def publish(sha: str, version: str, notes: str, resume_from: str | None = None) 
 
     with tempfile.TemporaryDirectory(prefix="link-registry-smoke-") as directory:
         root = Path(directory)
-        (root / "src").mkdir()
-        (root / "Cargo.toml").write_text(
-            '[package]\nname = "link-registry-smoke"\nversion = "0.0.0"\nedition = "2024"\n'
-            f'\n[dependencies]\nlink-lattice = {{ version = "={version}", registry = "crates-io" }}\n',
-            encoding="utf-8",
-        )
-        readme = (ROOT / "crates/link-lattice/README.md").read_text(encoding="utf-8")
-        (root / "src/main.rs").write_text(quick_start(readme), encoding="utf-8")
-        run("cargo", "run", "--quiet", cwd=root)
+        registry_quick_start(root, version)
         notes_path = root / "notes.md"
         notes_path.write_text(notes + "\n", encoding="utf-8")
         existing = subprocess.run(

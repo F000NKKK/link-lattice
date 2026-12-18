@@ -31,6 +31,33 @@ def quick_start(readme: str) -> str:
     return snippets[0]
 
 
+def host_backend_feature() -> str | None:
+    return {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
+
+
+def quick_start_manifest(version: str, feature: str | None) -> str:
+    manifest = (
+        '[package]\nname = "link-smoke"\nversion = "0.0.0"\nedition = "2024"\n'
+        'default-run = "link-smoke"\n'
+        f'\n[dependencies]\nlink-lattice = {{ version = "={version}", default-features = false }}\n'
+    )
+    if feature:
+        manifest += f'\n[features]\nnative = ["link-lattice/{feature}"]\n'
+    return manifest
+
+
+def run_quick_start(root: Path, source: str, feature: str | None) -> None:
+    subprocess.run(["cargo", "run", "--quiet"], cwd=root, check=True)
+    print(f"{source} facade Quick start: passed", flush=True)
+    if feature:
+        subprocess.run(
+            ["cargo", "run", "--quiet", "--locked", "--features", "native"],
+            cwd=root,
+            check=True,
+        )
+        print(f"{source} facade Quick start with {feature}: passed", flush=True)
+
+
 def run_example(archives: dict[str, Path]) -> None:
     with TemporaryDirectory(prefix="link-archive-smoke-") as directory:
         root = Path(directory)
@@ -44,14 +71,8 @@ def run_example(archives: dict[str, Path]) -> None:
         snippet = quick_start(readme)
 
         version = facade.removeprefix("link-lattice-")
-        feature = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
-        manifest = (
-            '[package]\nname = "link-archive-smoke"\nversion = "0.0.0"\nedition = "2024"\n'
-            'default-run = "link-archive-smoke"\n'
-            f'\n[dependencies]\nlink-lattice = {{ version = "={version}", default-features = false }}\n'
-        )
-        if feature:
-            manifest += f'\n[features]\nnative = ["link-lattice/{feature}"]\n'
+        feature = host_backend_feature()
+        manifest = quick_start_manifest(version, feature)
         manifest += "\n[patch.crates-io]\n"
         manifest += "".join(
             f'{name} = {{ path = "archives/{archive.stem}" }}\n'
@@ -61,15 +82,7 @@ def run_example(archives: dict[str, Path]) -> None:
         (root / "src").mkdir()
         (root / "src" / "main.rs").write_text(snippet, encoding="utf-8")
 
-        subprocess.run(["cargo", "run", "--quiet"], cwd=root, check=True)
-        print("packaged facade Quick start: passed", flush=True)
-        if feature:
-            subprocess.run(
-                ["cargo", "run", "--quiet", "--locked", "--features", "native"],
-                cwd=root,
-                check=True,
-            )
-            print(f"packaged facade Quick start with {feature}: passed", flush=True)
+        run_quick_start(root, "packaged", feature)
 
         examples = root / "src" / "bin"
         examples.mkdir()
