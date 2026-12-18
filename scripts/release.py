@@ -143,14 +143,21 @@ def check_workspace(*, require_finalized: bool = False) -> tuple[str, str]:
 
 
 def release_notes(changelog: str, version: str, *, require_finalized: bool = False) -> str:
+    label = re.escape(version)
     heading = re.search(
-        rf"^## {re.escape(version)}(?P<draft> \(unreleased\))?[ \t]*$", changelog, re.M
+        rf"^## (?:{label}|\[{label}\])(?P<draft> \(unreleased\))?"
+        r"(?: - [0-9]{4}-[0-9]{2}-[0-9]{2})?[ \t]*$",
+        changelog,
+        re.M,
     )
     if heading is None:
         raise ValueError(f"CHANGELOG.md has no entry for {version}")
     if require_finalized and heading["draft"]:
         raise ValueError(f"{version} is marked unreleased in CHANGELOG.md; publication was not started")
     notes = re.split(r"^## ", changelog[heading.end():], maxsplit=1, flags=re.M)[0].strip()
+    # The version references at the end of the changelog are navigation,
+    # not release-note content.
+    notes = re.sub(r"^\[[0-9]+\.[0-9]+\.[0-9]+\]:[^\n]*\n?", "", notes, flags=re.M).strip()
     if not notes:
         raise ValueError("release notes are empty")
     return notes

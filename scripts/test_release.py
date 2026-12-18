@@ -24,6 +24,23 @@ class ReleaseNotesTests(unittest.TestCase):
             release.release_notes(changelog, "0.1.0", require_finalized=True), "Previous release."
         )
 
+    def test_linked_headings_and_footer_match_release_notes(self):
+        changelog = (
+            "## [0.2.0] - 2026-12-18\n\nCurrent notes.\n\n"
+            "## [0.1.0]\n\nPrevious notes.\n\n"
+            "[0.2.0]: https://example.com/v.0.2.0\n"
+            "[0.1.0]: https://example.com/v.0.1.0\n"
+        )
+        self.assertEqual(release.release_notes(changelog, "0.2.0", require_finalized=True),
+                         "Current notes.")
+        self.assertEqual(release.release_notes(changelog, "0.1.0"), "Previous notes.")
+        with self.assertRaisesRegex(ValueError, "publication was not started"):
+            release.release_notes("## [0.2.0] (unreleased)\n\nDraft.\n", "0.2.0",
+                                  require_finalized=True)
+        with self.assertRaisesRegex(ValueError, "release notes are empty"):
+            release.release_notes("## [0.2.0]\n\n[0.2.0]: https://example.com/v.0.2.0\n",
+                                  "0.2.0", require_finalized=True)
+
     def test_finalizing_does_not_change_release_notes(self):
         self.assertEqual(
             release.release_notes("## 0.2.0\n\nReady.\n", "0.2.0", require_finalized=True), "Ready."

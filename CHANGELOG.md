@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0
+## [0.2.0]
 
 ### Added
 
@@ -30,7 +30,7 @@
   with the host backend before creating the release tag.
 - Netlink dependencies remain on Core 0.9 and Route 0.34.
 
-## 0.1.0
+## [0.1.0] - 2026-12-18
 
 ### Added
 
@@ -57,3 +57,6 @@
   requires a compatible driver and separate validation on a disposable adapter.
 - MSRV: Rust 1.100. See [reproducible benchmarks](BENCHMARKS.md) and the
   [preflight and publication order](CONTRIBUTING.md#release-verification).
+
+[0.2.0]: https://github.com/F000NKKK/link-lattice/releases/tag/v.0.2.0
+[0.1.0]: https://github.com/F000NKKK/link-lattice/releases/tag/v.0.1.0
