@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+### Fixed
+
+- Linux link lookups preserve MTU, administrative state and carrier for IPv4/IPv6
+  tunnel and InfiniBand interfaces with valid native addresses. These addresses
+  are not exposed as MAC addresses.
+
 ## 0.1.0
 
 ### Added

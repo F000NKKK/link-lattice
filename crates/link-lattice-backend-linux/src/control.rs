@@ -35,7 +35,7 @@ use netlink_packet_core::{
     NLM_F_ACK, NLM_F_REQUEST, NetlinkBuffer, NetlinkHeader, NetlinkMessage, NetlinkPayload,
 };
 use netlink_packet_route::RouteNetlinkMessage;
-use netlink_packet_route::link::{LinkAttribute, LinkFlags, LinkMessage};
+use netlink_packet_route::link::{LinkAttribute, LinkFlags, LinkLayerType, LinkMessage};
 use netlink_sys::protocols::NETLINK_ROUTE;
 use netlink_sys::{Socket, SocketAddr};
 
@@ -536,6 +536,25 @@ fn nack(code: i32) -> io::Error {
     io::Error::from_raw_os_error(code.saturating_neg())
 }
 
+/// IFLA_ADDRESS is not necessarily a MAC. Preserve the link properties for
+/// known native address formats without exposing them as Ethernet addresses.
+fn decode_mac(layer: LinkLayerType, address: &[u8]) -> Result<Option<MacAddress>> {
+    let native_len = match layer {
+        LinkLayerType::Tunnel => 4,
+        LinkLayerType::Tunnel6 => 16,
+        LinkLayerType::Infiniband => 20,
+        _ => {
+            return MacAddress::from_slice(address)
+                .map(Some)
+                .ok_or_else(malformed);
+        }
+    };
+    if address.len() != native_len {
+        return Err(malformed());
+    }
+    Ok(None)
+}
+
 fn decode_link(message: LinkMessage) -> Result<Link> {
     let mut name = None;
     let mut mtu = None;
@@ -547,7 +566,7 @@ fn decode_link(message: LinkMessage) -> Result<Link> {
             LinkAttribute::Mtu(value) => mtu = Some(value),
             LinkAttribute::Carrier(value) => carrier_up = Some(value != 0),
             LinkAttribute::Address(bytes) => {
-                mac = Some(MacAddress::from_slice(&bytes).ok_or_else(malformed)?);
+                mac = decode_mac(message.header.link_layer_type, &bytes)?;
             }
             _ => {}
         }
@@ -975,6 +994,48 @@ mod tests {
             (link.index, link.name.as_str(), link.mac),
             (21, "tln0", None)
         );
+    }
+
+    #[test]
+    fn native_non_ethernet_addresses_keep_link_properties_available() {
+        for (link_type, address_len) in [
+            (libc::ARPHRD_TUNNEL, 4),
+            (libc::ARPHRD_TUNNEL6, 16),
+            (libc::ARPHRD_INFINIBAND, 20),
+        ] {
+            let frame = |address: &[u8]| {
+                link_reply(
+                    1,
+                    link_type,
+                    3,
+                    IFF_UP,
+                    &[
+                        nla(IFLA_IFNAME, b"native0\0"),
+                        nla(IFLA_MTU, &1480u32.to_ne_bytes()),
+                        nla(IFLA_CARRIER, &[1]),
+                        nla(IFLA_ADDRESS, address),
+                    ],
+                )
+            };
+            let mut reply = Reply::default();
+            let mut datagram = frame(&[1; 20][..address_len]);
+            datagram.extend_from_slice(&ack(1, 0, &[]));
+            assert!(decode_datagram(&datagram, 1, &mut reply).unwrap());
+            let link = reply.link.unwrap();
+            assert_eq!(link.index, 3);
+            assert_eq!(link.name, "native0");
+            assert_eq!(link.mtu, 1480);
+            assert_eq!(link.flags, IFF_UP);
+            assert_eq!(link.carrier_up, Some(true));
+            assert_eq!(link.mac, None);
+            // A malformed native address must not be accepted as a six-byte MAC.
+            for len in [6, address_len - 1] {
+                assert!(is_unknown(
+                    &decode_datagram(&frame(&[1; 20][..len]), 1, &mut Reply::default())
+                        .unwrap_err()
+                ));
+            }
+        }
     }
 
     #[test]
