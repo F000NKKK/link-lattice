@@ -1,8 +1,8 @@
 # Lattice protocol ownership and migration contract
 
-Status: accepted ecosystem-wide architecture-first release policy; implementation pending.
-The six new public repositories are separate workspaces, with one crate per
-protocol and a shared model only where there is a real cross-protocol concept.
+Status: Link 0.1.0 implements the link-layer codecs and provider contracts below.
+Downstream migration is tracked separately: adoption of a Link type or helper
+does not by itself mean that all equivalent platform code has been replaced.
 
 ## Canonical ownership
 

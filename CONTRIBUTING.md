@@ -32,12 +32,16 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
 cargo test --manifest-path integration/materia/Cargo.toml
 cargo package --locked --workspace --all-features
+python3 scripts/check_packages.py
 ```
 
 Before publication, confirm CI on the exact candidate revision for Linux,
 macOS and Windows, plus Miri and packaging. Check that each of the eight
-archives contains its crate README. Prepare the version entry in the
-[changelog](CHANGELOG.md). The preflight does not publish packages or create tags.
+archives contains its current crate README. The standard macOS and Windows
+jobs do not exercise privileged MAC writes; verify those separately on disposable
+adapters before claiming that those operations have been tested. Prepare the
+version entry in the [changelog](CHANGELOG.md). The preflight does not publish
+packages or create tags.
 
 When publication is authorized, publish and wait until the registry resolves
 each group before moving to the next:

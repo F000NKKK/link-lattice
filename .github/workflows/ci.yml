@@ -170,6 +170,8 @@ jobs:
         run: cargo check --workspace --all-features
       - name: Build and verify all workspace packages before publishing
         run: cargo package --workspace --all-features
+      - name: Verify the README in each release archive
+        run: python3 scripts/check_packages.py
 
   privileged-link-control:
     strategy:
