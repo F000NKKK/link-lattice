@@ -34,6 +34,9 @@ fn main() {
         let mut bytes = vec![0; size];
         bytes[12..HEADER_LEN].copy_from_slice(&0x0800u16.to_be_bytes());
         measure(&format!("untagged/{size}"), &bytes, iterations);
+        bytes[12..14].copy_from_slice(&0x8100u16.to_be_bytes());
+        bytes[16..18].copy_from_slice(&0x0800u16.to_be_bytes());
+        measure(&format!("single-tagged/{size}"), &bytes, iterations);
         bytes[12..14].copy_from_slice(&0x88a8u16.to_be_bytes());
         bytes[16..18].copy_from_slice(&0x8100u16.to_be_bytes());
         bytes[20..22].copy_from_slice(&0x0800u16.to_be_bytes());

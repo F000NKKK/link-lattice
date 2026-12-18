@@ -22,6 +22,10 @@ access, VLAN traversal and creation of a borrowed payload view, not scanning the
 payload bytes or receiving traffic from a device. These are reference
 measurements, not CI pass/fail thresholds.
 
+Current runs also include a single 802.1Q tag (`single-tagged`). Its cost
+catches regressions that a two-tag-only comparison can miss. The reference
+revision above predates this scenario and has no comparable single-tag result.
+
 The `working_set` example instead walks consecutive frames in a larger working
 set. The standalone `benchmarks/comparison` workspace compares untagged
 headers, without the additional encapsulation traversal above. Neither result
