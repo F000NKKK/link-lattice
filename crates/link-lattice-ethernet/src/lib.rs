@@ -26,7 +26,12 @@ impl EtherType {
     /// Whether this type introduces a supported VLAN tag.
     #[inline]
     pub const fn is_vlan(self) -> bool {
-        matches!(self.0, 0x8100 | 0x88a8)
+        Self::is_vlan_value(self.0)
+    }
+
+    #[inline]
+    const fn is_vlan_value(value: u16) -> bool {
+        matches!(value, 0x8100 | 0x88a8)
     }
 
     /// Accepts only Ethernet II type values.
@@ -227,25 +232,29 @@ impl<'a> EthernetFrameRef<'a> {
         max_tags: usize,
     ) -> Result<EncapsulatedRef<'a>, BoundedFrameError> {
         let outer_type = self.ether_type();
-        let mut kind = outer_type;
+        let mut kind = outer_type.get();
         let original = self.payload();
         let mut payload = original;
         let mut remaining = max_tags;
-        while kind.is_vlan() {
+        while EtherType::is_vlan_value(kind) {
             if BOUNDED {
                 if remaining == 0 {
                     return Err(BoundedFrameError::TagLimit);
                 }
                 remaining -= 1;
             }
-            let tag = payload.get(..4).ok_or(FrameError::Truncated)?;
-            kind = EtherType::new(u16::from_be_bytes([tag[2], tag[3]]))
-                .ok_or(FrameError::NotEthernetIi)?;
-            payload = &payload[4..];
+            let (tag, rest) = payload
+                .split_first_chunk::<4>()
+                .ok_or(FrameError::Truncated)?;
+            kind = u16::from_be_bytes([tag[2], tag[3]]);
+            payload = rest;
         }
+        // Every supported TPID is an EtherType. Only the field that terminates
+        // the VLAN chain can fall in the IEEE 802.3 length/undefined range.
+        let inner_type = EtherType::new(kind).ok_or(FrameError::NotEthernetIi)?;
         Ok(EncapsulatedRef {
             outer_type,
-            inner_type: kind,
+            inner_type,
             tag_bytes: &original[..original.len() - payload.len()],
             payload,
         })
@@ -769,6 +778,40 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn qinq_inner_type_matches_ethernet_ii_boundary() {
+        let mut bytes = [0; HEADER_LEN + 8];
+        bytes[12..14].copy_from_slice(&EtherType::SERVICE_VLAN.get().to_be_bytes());
+        bytes[16..18].copy_from_slice(&EtherType::VLAN.get().to_be_bytes());
+        for value in [0u16, 1499, 1500, 1501, 1535, 1536, 1537, u16::MAX] {
+            bytes[20..22].copy_from_slice(&value.to_be_bytes());
+            let frame = EthernetFrameRef::parse(&bytes).unwrap();
+            if value < 1536 {
+                assert!(matches!(
+                    frame.encapsulated(),
+                    Err(FrameError::NotEthernetIi)
+                ));
+                assert!(matches!(
+                    frame.encapsulated_bounded(2),
+                    Err(BoundedFrameError::Frame(FrameError::NotEthernetIi))
+                ));
+            } else {
+                for view in [
+                    frame.encapsulated().unwrap(),
+                    frame.encapsulated_bounded(2).unwrap(),
+                ] {
+                    assert_eq!(view.ether_type().get(), value);
+                    assert_eq!(view.tags().len(), 2);
+                    assert!(core::ptr::eq(view.payload(), &bytes[22..]));
+                }
+            }
+            assert!(matches!(
+                frame.encapsulated_bounded(1),
+                Err(BoundedFrameError::TagLimit)
+            ));
         }
     }
 
