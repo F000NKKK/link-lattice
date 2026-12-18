@@ -1,6 +1,4 @@
-//! Allocation-free ARP wire codec for Ethernet and IPv4.
-//!
-//! No neighbor cache, interface policy or network I/O is performed.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 

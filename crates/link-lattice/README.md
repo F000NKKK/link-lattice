@@ -3,7 +3,7 @@
 Borrow Ethernet II, VLAN and ARP directly from caller-owned bytes. The default
 feature set does not select a native backend or start an executor.
 
-## Quick start
+## Installation
 
 For the 0.1.0 release, add this dependency:
 
@@ -11,6 +11,8 @@ For the 0.1.0 release, add this dependency:
 [dependencies]
 link-lattice = "0.1.0"
 ```
+
+## Quick start
 
 The example encodes one VLAN tag, then decodes it without copying its payload:
 
@@ -48,3 +50,7 @@ Use `link_lattice::platform::LinkControl` for operations on an existing
 interface. Capabilities describe implemented operations, not device support
 or permissions. Packet I/O and interface creation remain the caller's
 responsibility.
+
+## License
+
+MPL-2.0.

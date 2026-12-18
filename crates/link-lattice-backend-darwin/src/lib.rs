@@ -1,5 +1,8 @@
-//! Native Darwin MAC observation and mutation for existing Ethernet interfaces.
-//! Interface creation and ownership remain with callers.
+#![cfg_attr(target_os = "macos", doc = include_str!("../README.md"))]
+#![cfg_attr(
+    not(target_os = "macos"),
+    doc = "Native link control is available on macOS."
+)]
 #![warn(missing_docs)]
 
 #[cfg(target_os = "macos")]

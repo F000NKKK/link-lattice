@@ -1,4 +1,4 @@
-//! Linux link observation and mutation, using native rtnetlink.
+#![doc = include_str!("../README.md")]
 #![cfg(target_os = "linux")]
 #![warn(missing_docs)]
 

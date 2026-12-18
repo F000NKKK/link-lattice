@@ -1,4 +1,4 @@
-//! Borrowed Ethernet II frame views (without preamble or FCS).
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 

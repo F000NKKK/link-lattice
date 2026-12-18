@@ -12,7 +12,7 @@
 
 🇺🇸 [English](README.md) | 🇷🇺 **Русский**
 
-[Архитектура](ARCHITECTURE.md) • [Исходники](crates/) • [Разработка](#-разработка)
+[Архитектура](ARCHITECTURE.ru.md) • [Бенчмарки](BENCHMARKS.md) • [Крейты](crates/)
 
 </div>
 
@@ -20,57 +20,74 @@
 
 ## 📖 Обзор
 
-Типизированные протоколы канального уровня и заменяемые провайдеры.
+Link Lattice обрабатывает канальные кадры и предоставляет типизированное
+управление существующими интерфейсами. Кодеки не открывают сокеты и не запускают
+рантайм. [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice) владеет
+приёмом и отправкой TUN/TAP, [Net Lattice](https://github.com/F000NKKK/net-lattice)
+владеет инвентаризацией, IP-адресами и маршрутами.
 
-| Возможность | Текущая реализация |
-|---|---|
-| MAC-адреса | Общая типизированная модель |
-| Ethernet II | Заимствованные, изменяемые и владеющие представления |
-| VLAN / QinQ | Разбор вложенных тегов и запись заголовка без копирования нагрузки |
-| ARP | Заимствованные, изменяемые и владеющие Ethernet/IPv4-пакеты, запись в готовый буфер |
-| Нативное управление интерфейсом | MAC, MTU и административное состояние в Linux, Darwin и Windows; чтение carrier в Linux и Windows |
+## 🌟 Возможности
 
-Отдельный Ethernet-кодек по-прежнему не требует внешних зависимостей. Нативные возможности описаны типами и провайдерами Cap Potentia Core 0.1.0; их наличие не гарантирует разрешение или готовность устройства. Windows разделяет настройку свойства драйвера и явный перезапуск с проверкой. Linux предоставляет синхронное управление через rtnetlink: `RouteSocket::mtu`, `admin_up`, `carrier_up`, `set_mtu`, `set_mac_address` и `set_admin_up` читают или проверяют фактическое состояние интерфейса. Linux отдельно сообщает carrier через `IFLA_CARRIER`, Windows читает IP Helper `MediaConnectState`; `None` означает, что ядро, ОС или драйвер не предоставили известное состояние. Это операции плоскости управления, а не передача пакетов. Приём и передача пакетов и кадров TUN/TAP относятся к [Tunnel Lattice](https://github.com/F000NKKK/tunnel-lattice), а не к Link.
+- Ethernet II, VLAN и QinQ: заимствование полезной нагрузки, ограничение числа
+  тегов при разборе, запись заголовка в буфер вызывающего кода.
+- ARP Ethernet/IPv4: чтение, кодирование и изменение на месте.
+- `EthernetFrame::from_owner` и `ArpPacket::from_owner` сохраняют исходного
+  владельца памяти. Совместимость с Materia и Async Lattice 0.5 проверяется
+  отдельной интеграцией; кодеки не зависят от этих пакетов.
+- `LinkControl` разделяет административное состояние и carrier. Возможности
+  реализованы через Cap Potentia Core 0.1.0 и не гарантируют права доступа.
 
-## 🧩 Архитектура
+## 💻 Поддерживаемые платформы
 
-Модель и кодек независимы от платформенных провайдеров. Фасад объединяет слои без обязательного исполнителя.
+| Фича фасада | Бэкенд | Наблюдение carrier |
+| --- | --- | --- |
+| `linux` | Linux, rtnetlink | Да, если ядро сообщило состояние |
+| `macos` | Darwin, ioctl | Не поддерживается |
+| `windows` | Windows, IP Helper | Да, если драйвер сообщил состояние |
 
-Общий контракт `link_lattice::platform::LinkControl` описывает чтение MAC, MTU, административное состояние и наблюдение carrier. Возможности используют Cap Potentia. Прямой импорт `link_lattice_model::Capability` переехал в `link_lattice_platform`; экспорт фасада сохранён.
+По умолчанию нативный бэкенд не выбирается. На Windows сохранение нового MAC
+в драйвере и его активация с перезапуском разделены.
 
-## 🎓 Использование
+## 📦 Установка
 
-[Быстрый старт: собрать VLAN-кадр и прочитать его без копирования](crates/link-lattice/README.md#quick-start).
+Для релиза 0.1.0. Минимальный Rust: **1.100**.
 
-`link_lattice::ethernet::EthernetFrameRef::parse(&bytes)` разбирает кадр, `encapsulated()` предоставляет внутренний EtherType, теги VLAN и заимствованную нагрузку.
-`EthernetFrame::from_owner(owner)` сохраняет исходного владельца памяти без
-преобразования в `Vec`. `view()` и `view_mut()` заимствуют кадр,
-`destination_bytes()` и `source_bytes()` — исходные поля MAC-адресов.
-
-`link_lattice::arp::ArpPacketRef::parse(&payload)` разбирает ARP-пакет,
-`ArpPacketMut::parse(&mut payload)` позволяет менять его адресные поля на месте,
-а `encode_packet()` записывает пакет в предоставленный буфер.
-`ArpPacket::from_owner(owner)` сохраняет исходного владельца байтов и заполнение;
-`view()` и `view_mut()` проверяют текущий заимствованный срез, а `into_owner()`
-возвращает исходного владельца. Функция фасада
-`link_lattice::parse_arp(&frame)` разбирает ARP внутри Ethernet/VLAN-кадра.
-`EthernetFrameMut::encapsulated_mut()` даёт проверенный изменяемый доступ к TCI
-тегов и внутренней нагрузке; `encapsulated_mut_bounded()` ограничивает глубину
-тегов. `link_lattice::parse_arp_mut(&mut frame)` позволяет изменять ARP внутри
-Ethernet/VLAN/QinQ без перемещения пакета.
-
-Кодеки Link принимают байты Ethernet-кадра или исходного владельца памяти
-из TAP-устройства Tunnel. Link не открывает пакетные сокеты и не отправляет
-кадры.
-
-Реализации общего трейта провайдера указывают `type Set = Capability`.
-`Capability::require` возвращает типизированную ошибку, но больше не `const`.
-
-## 🛠️ Разработка
-
-```sh
-cargo check --workspace
-cargo test --workspace
+```toml
+[dependencies]
+link-lattice = "0.1.0"
 ```
 
-Матрица поддерживаемых фич описана в архитектуре и CI репозитория. CI также запускает fuzz-тестирование декодеров Ethernet/VLAN и ARP.
+## 🎓 Быстрый старт
+
+[Пример VLAN без копирования](crates/link-lattice/README.md#quick-start)
+собирается и запускается как doctest. Входные байты должны быть без преамбулы и
+FCS. Кодек не валидирует IP-пакет внутри Ethernet.
+
+## 🧩 Крейты
+
+| Крейты | Ответственность |
+| --- | --- |
+| [link-lattice](crates/link-lattice/README.md) | Публичный фасад и выбор фич |
+| [link-lattice-model](crates/link-lattice-model/README.md) | Общий тип MAC |
+| [link-lattice-ethernet](crates/link-lattice-ethernet/README.md) | Представления Ethernet II/VLAN |
+| [link-lattice-arp](crates/link-lattice-arp/README.md) | Кодек ARP для Ethernet/IPv4 |
+| [link-lattice-platform](crates/link-lattice-platform/README.md) | Контракты LinkControl и Cap Potentia |
+| [link-lattice-backend-linux](crates/link-lattice-backend-linux/README.md) | Управление через rtnetlink |
+| [link-lattice-backend-darwin](crates/link-lattice-backend-darwin/README.md) | Интерфейсные ioctl Darwin |
+| [link-lattice-backend-windows](crates/link-lattice-backend-windows/README.md) | IP Helper и настройка драйвера Windows |
+
+## 🧪 Проверки
+
+```sh
+cargo fmt --all --check
+cargo test --locked --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo package --locked --workspace --all-features
+```
+
+CI проверяет Linux, macOS и Windows, а также Miri, fuzzing и упаковку.
+[Бенчмарки](BENCHMARKS.md) измеряют разбор в памяти, а не скорость сети.
+
+## 📄 Лицензия
+
+[MPL-2.0](LICENSE).

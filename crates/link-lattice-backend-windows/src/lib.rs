@@ -1,4 +1,5 @@
-//! Windows MAC observation and explicit driver-backed address changes.
+#![cfg_attr(windows, doc = include_str!("../README.md"))]
+#![cfg_attr(not(windows), doc = "Native link control is available on Windows.")]
 #![cfg(windows)]
 #![warn(missing_docs)]
 

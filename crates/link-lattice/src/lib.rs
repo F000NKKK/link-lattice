@@ -1,4 +1,4 @@
-//! Link-layer facade.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 pub use link_lattice_arp as arp;
