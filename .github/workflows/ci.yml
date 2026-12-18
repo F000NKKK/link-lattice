@@ -153,6 +153,10 @@ jobs:
           --skip exhaustive_outer_type_classification
           --skip arbitrary_frame_inputs_preserve_borrowed_ranges
           --skip deep_vlan_stack_preserves_order_and_bounds
+      - name: Check pooled QinQ and ARP ownership
+        run: |
+          cargo miri test --manifest-path integration/materia/Cargo.toml --test arp_qinq_pool
+          MIRIFLAGS=-Zmiri-tree-borrows cargo miri test --manifest-path integration/materia/Cargo.toml --test arp_qinq_pool
 
   package:
     runs-on: ubuntu-latest
