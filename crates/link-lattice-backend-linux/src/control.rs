@@ -574,6 +574,9 @@ mod tests {
     const NLMSG_ERROR: u16 = 2;
     const NLMSG_DONE: u16 = 3;
     const NLMSG_NOOP: u16 = 1;
+    const NLM_F_MULTIPART: u16 = 0x02;
+    const NLM_F_CAPPED: u16 = 0x100;
+    const NLM_F_ACK_TLVS: u16 = 0x200;
     const IFLA_ADDRESS: u16 = 1;
     const IFLA_IFNAME: u16 = 3;
     const IFLA_MTU: u16 = 4;
@@ -625,7 +628,12 @@ mod tests {
         let mut payload = code.to_ne_bytes().to_vec();
         payload.extend_from_slice(&nlmsg(RTM_NEWLINK, REQUEST_ACK, sequence, &[]));
         payload.extend_from_slice(trailer);
-        nlmsg(NLMSG_ERROR, 0, sequence, &payload)
+        let flags = if trailer.is_empty() {
+            0
+        } else {
+            NLM_F_ACK_TLVS
+        };
+        nlmsg(NLMSG_ERROR, flags, sequence, &payload)
     }
 
     fn link_reply(
@@ -840,6 +848,24 @@ mod tests {
     }
 
     #[test]
+    fn capped_extended_ack_does_not_require_the_original_payload() {
+        let request = encode_query(LinkQuery::Name("tun0"), 5);
+        let trailer = nla(1, b"No such device\0");
+        for code in [0, -libc::ENODEV] {
+            let mut payload = code.to_ne_bytes().to_vec();
+            payload.extend_from_slice(&request[..16]);
+            payload.extend_from_slice(&trailer);
+            let ack = nlmsg(NLMSG_ERROR, NLM_F_CAPPED | NLM_F_ACK_TLVS, 5, &payload);
+            let result = decode_datagram(&ack, 5, &mut Reply::default());
+            if code == 0 {
+                assert!(result.unwrap());
+            } else {
+                assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::ENODEV));
+            }
+        }
+    }
+
+    #[test]
     fn messages_for_other_sequence_numbers_are_skipped() {
         let mut datagram = ack(1, -libc::EPERM, &[]);
         datagram.extend_from_slice(&nlmsg(NLMSG_NOOP, 0, 9, &[]));
@@ -899,10 +925,16 @@ mod tests {
             &decode_datagram(&nlmsg(NLMSG_ERROR, 0, 1, &[0, 0]), 1, &mut reply).unwrap_err()
         ));
         // NLMSG_DONE never ends a non-dump request.
-        assert!(is_unknown(
-            &decode_datagram(&nlmsg(NLMSG_DONE, 0, 1, &0i32.to_ne_bytes()), 1, &mut reply)
+        for flags in [0, NLM_F_MULTIPART] {
+            assert!(is_unknown(
+                &decode_datagram(
+                    &nlmsg(NLMSG_DONE, flags, 1, &0i32.to_ne_bytes()),
+                    1,
+                    &mut reply
+                )
                 .unwrap_err()
-        ));
+            ));
+        }
         // A length field shorter than the header itself (0 would otherwise
         // never advance through the datagram).
         for length in [0u32, 4, 15] {
