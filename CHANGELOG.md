@@ -2,6 +2,12 @@
 
 ## 0.2.0 (unreleased)
 
+### Added
+
+- The facade can parse or edit ARP in place with a caller-defined VLAN tag
+  budget. Budget exhaustion is distinct from malformed input and non-ARP
+  payloads; the existing unbounded entry points are unchanged.
+
 ### Fixed
 
 - Linux link lookups preserve MTU, administrative state and carrier for IPv4/IPv6
