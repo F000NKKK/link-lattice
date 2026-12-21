@@ -9,7 +9,7 @@
 
 [Repository](https://github.com/F000NKKK/link-lattice) · [Architecture](https://github.com/F000NKKK/link-lattice/blob/main/ARCHITECTURE.md) · [Changelog](https://github.com/F000NKKK/link-lattice/blob/main/CHANGELOG.md)
 
-Canonical MAC-address value type. No OS, runtime or capability dependency.
+Protocol-facing MAC-address re-export. No OS, runtime or capability dependency.
 
 ## Installation
 
@@ -32,6 +32,10 @@ assert!(!MacAddress::new([255; 6]).is_interface_address());
 ## Scope
 
 Addresses can represent multicast, broadcast or zero values. Only use the interface-address predicate when choosing a configurable unicast address.
+
+## Architecture and ownership
+
+Model re-exports the canonical `MacAddress` from Link Core; it does not define a second address type. Platform contracts do not depend on Model.
 
 ## License
 
