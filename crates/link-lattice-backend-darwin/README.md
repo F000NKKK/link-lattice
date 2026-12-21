@@ -37,6 +37,10 @@ fn observed_mtu(name: &str) -> std::io::Result<u32> {
 
 This backend does not advertise carrier observation. Configuring MAC, MTU or administrative state depends on the device and process permissions. It does not create or own a device.
 
+## Architecture and ownership
+
+The native provider implements Platform contracts without depending on protocol models or codecs. Select it only on the supported target.
+
 ## License
 
 MPL-2.0.
