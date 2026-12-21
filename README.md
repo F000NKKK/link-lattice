@@ -124,7 +124,8 @@ buffer can supply the owner, but neither dependency is required to build Link.
 | Crate | Responsibility |
 | --- | --- |
 | [link-lattice](crates/link-lattice/README.md) | Public facade and feature selection |
-| [link-lattice-model](crates/link-lattice-model/README.md) | Canonical MAC address |
+| [link-lattice-core](crates/link-lattice-core/README.md) | Canonical MAC address and fundamental types |
+| [link-lattice-model](crates/link-lattice-model/README.md) | Protocol-facing re-export of Core types |
 | [link-lattice-ethernet](crates/link-lattice-ethernet/README.md) | Borrowed and owning Ethernet II/VLAN views |
 | [link-lattice-arp](crates/link-lattice-arp/README.md) | Ethernet/IPv4 ARP codec |
 | [link-lattice-platform](crates/link-lattice-platform/README.md) | LinkControl and Cap Potentia contracts |
