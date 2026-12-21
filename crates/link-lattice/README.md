@@ -70,6 +70,10 @@ interface. Capabilities describe implemented operations, not device support
 or permissions. Packet I/O and interface creation remain the caller's
 responsibility.
 
+## Architecture and ownership
+
+Core defines fundamental address types; Model exposes protocol-facing types; Platform defines native interface contracts independently of Model. Ethernet and ARP implement wire codecs, while optional native providers implement Platform contracts.
+
 ## License
 
 MPL-2.0.
