@@ -37,6 +37,10 @@ assert!(std::ptr::eq(packet.padding(), &bytes[PACKET_LEN..]));
 
 `encode_packet` writes into caller storage. `ArpPacket::from_owner` retains the owner; `into_owner` returns it. This crate does not resolve neighbors, manage a cache or send replies.
 
+## Architecture and ownership
+
+Borrowed and mutable views operate on the original packet bytes. Owning views preserve caller storage and padding; rejected input can be recovered without replacing the owner.
+
 ## License
 
 MPL-2.0.
