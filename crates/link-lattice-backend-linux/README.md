@@ -34,6 +34,10 @@ assert_eq!(message.header.index, 7);
 
 `RouteSocket` controls existing interfaces by index; direct queries may also use a name. MAC, MTU and administrative changes require permission. Carrier is distinct from administrative state. A combined kernel request may partially apply; read back state before retrying. Packet I/O is outside this crate.
 
+## Architecture and ownership
+
+The native provider implements Platform contracts independently of protocol models and codecs. Interface address validation uses the shared Core type.
+
 ## License
 
 MPL-2.0.
