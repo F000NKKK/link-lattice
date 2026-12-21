@@ -40,6 +40,10 @@ assert!(std::ptr::eq(inner.payload(), &bytes[18..]));
 
 For owned storage use `EthernetFrame::from_owner`. Each view validates its current slice. Input excludes preamble and FCS; padding and inner protocol bytes are not interpreted.
 
+## Architecture and ownership
+
+Borrowed views avoid heap allocation and payload copies. Owning views retain caller storage, including pool-backed owners; validation is performed against the current slice. Bounded VLAN traversal limits tag processing.
+
 ## License
 
 MPL-2.0.
