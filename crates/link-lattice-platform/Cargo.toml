@@ -9,5 +9,5 @@ description = "Portable link control contracts and capabilities for Lattice"
 readme = "README.md"
 
 [dependencies]
-link-lattice-model.workspace = true
+link-lattice-core.workspace = true
 cap-potentia-core.workspace = true

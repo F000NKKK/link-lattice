@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 FACADE = "link-lattice"
+CORE = FACADE + "-core"
 MODEL = FACADE + "-model"
 PLATFORM = FACADE + "-platform"
 CODEC = FACADE + "-ethernet"
@@ -24,8 +25,9 @@ TARGETS = {
 CAPABILITY_ENGINE = "cap-potentia-core"
 NETLINK = {"netlink-packet-core", "netlink-packet-route", "netlink-sys"}
 POLICY = {
-    MODEL: set(),
-    PLATFORM: {(MODEL, None, False), (CAPABILITY_ENGINE, None, False)},
+    CORE: set(),
+    MODEL: {(CORE, None, False)},
+    PLATFORM: {(CORE, None, False), (CAPABILITY_ENGINE, None, False)},
     CODEC: {(MODEL, None, False)},
     ARP: {(MODEL, None, False)},
     LINUX: {(name, TARGETS[LINUX], False) for name in NETLINK | {MODEL, PLATFORM, "libc"}},
@@ -50,8 +52,8 @@ DEP_FEATURES = {
 }
 NO_DEFAULTS = (
     {(LINUX, name) for name in NETLINK}
-    | {(name, MODEL) for name in (FACADE, CODEC, ARP, PLATFORM, LINUX, DARWIN, WINDOWS)}
-    | {(PLATFORM, CAPABILITY_ENGINE)}
+    | {(name, MODEL) for name in (FACADE, CODEC, ARP, LINUX, DARWIN, WINDOWS)}
+    | {(PLATFORM, CAPABILITY_ENGINE), (MODEL, CORE), (PLATFORM, CORE)}
 )
 
 

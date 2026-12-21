@@ -2,5 +2,4 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-mod mac;
-pub use mac::MacAddress;
+pub use link_lattice_core::MacAddress;

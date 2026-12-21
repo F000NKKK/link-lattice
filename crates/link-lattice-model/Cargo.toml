@@ -6,3 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Typed link-layer networking for Lattice."
+
+[dependencies]
+link-lattice-core.workspace = true

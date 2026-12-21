@@ -6,7 +6,7 @@ mod capabilities;
 pub use capabilities::{
     Addition, AdditionProvider, Capability, CapabilityProvider, DescribedSet, UnsupportedCapability,
 };
-use link_lattice_model::MacAddress;
+use link_lattice_core::MacAddress;
 use std::io;
 
 /// Shared contract for controlling an existing interface.
