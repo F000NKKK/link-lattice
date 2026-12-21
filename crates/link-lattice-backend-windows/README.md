@@ -35,6 +35,10 @@ fn observed_mtu(luid: u64) -> std::io::Result<u32> {
 
 MTU writes can partially apply across IP address families. MAC changes stage a persistent driver property when supported; activation uses an explicit restart and verification. Do not treat successful staging as a change to the live address. Packet I/O is outside this crate.
 
+## Architecture and ownership
+
+The native provider implements Platform contracts independently of protocol models and codecs. Adapter configuration is separate from packet processing.
+
 ## License
 
 MPL-2.0.
