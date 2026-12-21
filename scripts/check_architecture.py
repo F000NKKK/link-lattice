@@ -190,6 +190,17 @@ class BoundaryTests(unittest.TestCase):
         })
         self.assertTrue(any("forbidden" in e for e in violations(self.data)))
 
+    def test_platform_rejects_protocol_dependencies(self):
+        for name in (MODEL, CODEC, ARP, LINUX, DARWIN, WINDOWS):
+            for kind in (None, "dev", "build"):
+                with self.subTest(name=name, kind=kind):
+                    data = fixture()
+                    platform = next(p for p in data["packages"] if p["name"] == PLATFORM)
+                    platform["dependencies"].append({
+                        "name": name, "kind": kind, "optional": False, "target": None,
+                    })
+                    self.assertTrue(any("forbidden" in e for e in violations(data)))
+
     def test_build_and_dev_require_review(self):
         for kind in ("build", "dev"):
             with self.subTest(kind=kind):
