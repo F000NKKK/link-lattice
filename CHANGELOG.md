@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0] - 2026-12-22
+
+### Added
+
+- Introduce Link Core as the canonical home of fundamental MAC address types.
+- Add regression checks for model-independent Platform contracts.
+
+### Changed
+
+- Model re-exports Core address types; Platform and native providers use Core independently of Model.
+- Refresh all crate READMEs and workspace documentation.
+
+### Fixed
+
+- Include Core in release publication order and synchronize workspace lockfiles.
+- Honor registry Retry-After and support revision-verified publication recovery.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
@@ -58,5 +75,6 @@
 - MSRV: Rust 1.100. See [reproducible benchmarks](BENCHMARKS.md) and the
   [preflight and publication order](CONTRIBUTING.md#release-verification).
 
+[0.3.0]: https://github.com/F000NKKK/link-lattice/releases/tag/v.0.3.0
 [0.2.0]: https://github.com/F000NKKK/link-lattice/releases/tag/v.0.2.0
 [0.1.0]: https://github.com/F000NKKK/link-lattice/releases/tag/v.0.1.0

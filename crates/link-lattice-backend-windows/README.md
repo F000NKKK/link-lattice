@@ -15,7 +15,7 @@ Windows link control for existing adapters, addressed by interface LUID.
 
 ```toml
 [dependencies]
-link-lattice-backend-windows = "0.2.0"
+link-lattice-backend-windows = "0.3.0"
 ```
 
 ## Quick start

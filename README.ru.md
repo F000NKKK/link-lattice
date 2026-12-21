@@ -57,20 +57,20 @@ MTU, MAC и административное состояние относятс
 
 ## 📦 Установка
 
-Примеры ниже рассчитаны на Link Lattice 0.2.0.
+Примеры ниже рассчитаны на Link Lattice 0.3.0.
 
 Минимальная версия Rust: **1.100** (edition 2024). Для переносимых кодеков:
 
 ```toml
 [dependencies]
-link-lattice = "0.2.0"
+link-lattice = "0.3.0"
 ```
 
 Для нативного управления включите свою платформу. Пример для Linux:
 
 ```toml
 [dependencies]
-link-lattice = { version = "0.2.0", features = ["linux"] }
+link-lattice = { version = "0.3.0", features = ["linux"] }
 ```
 
 В приложении для нескольких ОС задайте фичи в соответствующих секциях

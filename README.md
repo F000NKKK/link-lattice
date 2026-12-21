@@ -57,20 +57,20 @@ restart and activation.
 
 ## 📦 Installation
 
-The examples below target Link Lattice 0.2.0.
+The examples below target Link Lattice 0.3.0.
 
 Minimum supported Rust: **1.100** (edition 2024). For portable codecs:
 
 ```toml
 [dependencies]
-link-lattice = "0.2.0"
+link-lattice = "0.3.0"
 ```
 
 For native control, opt into the matching platform. On Linux:
 
 ```toml
 [dependencies]
-link-lattice = { version = "0.2.0", features = ["linux"] }
+link-lattice = { version = "0.3.0", features = ["linux"] }
 ```
 
 For a multi-platform application, select features in the appropriate Cargo

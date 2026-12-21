@@ -14,11 +14,11 @@ feature set does not select a native backend or start an executor.
 
 ## Installation
 
-For the 0.2.0 release, add this dependency:
+For the 0.3.0 release, add this dependency:
 
 ```toml
 [dependencies]
-link-lattice = "0.2.0"
+link-lattice = "0.3.0"
 ```
 
 ## Quick start
@@ -54,7 +54,7 @@ Ethernet FCS. Supply frame bytes without the preamble or FCS.
 
 ## ARP with a VLAN budget
 
-In Link 0.2, use `parse_arp_bounded` to read or `parse_arp_mut_bounded` to
+In Link 0.3, use `parse_arp_bounded` to read or `parse_arp_mut_bounded` to
 edit ARP in the original frame. A budget of zero accepts untagged ARP only;
 two allows QinQ. `BoundedArpFrameError::TagLimit` leaves mutable input unchanged.
 

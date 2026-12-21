@@ -15,7 +15,7 @@ Linux interface control through rtnetlink. A `RouteSocket` stays bound to its or
 
 ```toml
 [dependencies]
-link-lattice-backend-linux = "0.2.0"
+link-lattice-backend-linux = "0.3.0"
 ```
 
 ## Quick start

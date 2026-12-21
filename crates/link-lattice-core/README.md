@@ -15,7 +15,7 @@ Fundamental link-layer address types without protocol or platform dependencies.
 
 ```toml
 [dependencies]
-link-lattice-core = "0.2.0"
+link-lattice-core = "0.3.0"
 ```
 
 ## Quick start

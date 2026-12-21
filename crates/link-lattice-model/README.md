@@ -15,7 +15,7 @@ Protocol-facing MAC-address re-export. No OS, runtime or capability dependency.
 
 ```toml
 [dependencies]
-link-lattice-model = "0.2.0"
+link-lattice-model = "0.3.0"
 ```
 
 ## Quick start

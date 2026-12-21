@@ -43,18 +43,18 @@ dependencies = [
 
 [[package]]
 name = "link-lattice-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "link-lattice-ethernet"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "link-lattice-model",
 ]
 
 [[package]]
 name = "link-lattice-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "link-lattice-core",
 ]

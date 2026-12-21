@@ -15,7 +15,7 @@ macOS interface control by name, using native ioctls for existing interfaces.
 
 ```toml
 [dependencies]
-link-lattice-backend-darwin = "0.2.0"
+link-lattice-backend-darwin = "0.3.0"
 ```
 
 ## Quick start
