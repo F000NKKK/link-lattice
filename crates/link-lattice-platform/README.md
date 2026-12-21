@@ -10,7 +10,7 @@
 [Repository](https://github.com/F000NKKK/link-lattice) · [Architecture](https://github.com/F000NKKK/link-lattice/blob/main/ARCHITECTURE.md) · [Changelog](https://github.com/F000NKKK/link-lattice/blob/main/CHANGELOG.md)
 
 Shared contracts for controlling an existing interface. Capabilities use Cap
-Potentia; MAC addresses come from Link Model. No device creation, packet
+Potentia; MAC addresses come from Link Core. No device creation, packet
 sockets, executor, or backend selection live here.
 
 ## Installation
@@ -38,6 +38,10 @@ fn report<B: LinkControl>(backend: &mut B, interface: &B::Interface) -> std::io:
 An advertised operation does not guarantee current device support or authorization.
 Unknown carrier state is `Ok(None)`; a backend with no mechanism returns
 `Unsupported`. Changing and activating a MAC address stay native operations.
+
+## Architecture and ownership
+
+Platform depends on Core for fundamental addresses and Cap Potentia for capabilities, not on Model or protocol codecs.
 
 ## License
 
