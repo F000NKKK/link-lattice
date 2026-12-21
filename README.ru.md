@@ -125,7 +125,8 @@ Link разбирает кадры и предоставляет канальн�
 | Крейты | Ответственность |
 | --- | --- |
 | [link-lattice](crates/link-lattice/README.md) | Публичный фасад и выбор фич |
-| [link-lattice-model](crates/link-lattice-model/README.md) | Общий тип MAC |
+| [link-lattice-core](crates/link-lattice-core/README.md) | Канонический MAC-адрес и базовые типы |
+| [link-lattice-model](crates/link-lattice-model/README.md) | Переэкспорт типов Core для протокольного слоя |
 | [link-lattice-ethernet](crates/link-lattice-ethernet/README.md) | Представления Ethernet II/VLAN |
 | [link-lattice-arp](crates/link-lattice-arp/README.md) | Кодек ARP для Ethernet/IPv4 |
 | [link-lattice-platform](crates/link-lattice-platform/README.md) | Контракты LinkControl и Cap Potentia |
