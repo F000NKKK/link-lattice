@@ -64,6 +64,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "link-lattice-core"
+version = "0.2.0"
+
+[[package]]
 name = "link-lattice-ethernet"
 version = "0.2.0"
 dependencies = [
@@ -84,13 +88,16 @@ dependencies = [
 [[package]]
 name = "link-lattice-model"
 version = "0.2.0"
+dependencies = [
+ "link-lattice-core",
+]
 
 [[package]]
 name = "link-lattice-platform"
 version = "0.2.0"
 dependencies = [
  "cap-potentia-core",
- "link-lattice-model",
+ "link-lattice-core",
 ]
 
 [[package]]
