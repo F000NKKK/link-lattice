@@ -26,6 +26,7 @@ from check_packages import host_backend_feature, quick_start, quick_start_manife
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "F000NKKK/link-lattice"
 PACKAGES = (
+    "link-lattice-core",
     "link-lattice-model",
     "link-lattice-platform",
     "link-lattice-ethernet",
